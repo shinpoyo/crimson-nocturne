@@ -5,7 +5,7 @@
 
 ## 遊び方
 
-▶ **[ブラウザで今すぐ遊ぶ（GitHub Pages）](https://shinpoyo.github.io/crimson-nocturne/)**
+▶ **[ブラウザで今すぐ遊ぶ（GitHub Pages）](https://shinpoyo.com/crimson-nocturne/)**
 
 ローカルで開く場合は [ゲーム本体](index.html) をブラウザで開き、「ゲーム開始」で解放済みの主人公を選んで出撃するか、「**物語・図鑑**」から解放したヒロインのプロフィールや個別絆ストーリーを楽しめる。オフライン単体版をビルドすると `dist/Crimson-Nocturne.html` 1ファイルだけでも遊べる。PC では Chrome で動作を確認した。
 
