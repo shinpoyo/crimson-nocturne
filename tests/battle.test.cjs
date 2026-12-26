@@ -2,13 +2,13 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-require('../src/data.js');
-require('../src/battle.js');
-require('../src/bonds.js');
-require('../src/episodes.js');
-require('../src/story.js');
+const fs = require('node:fs');
+const path = require('node:path');
+const scripts = ['data', 'battle', 'bonds', 'script', 'cast', ...Array.from({ length: 9 }, (_, i) => 'route-' + i),
+  'finale', 'episodes', 'episodes-2', 'episodes-3', 'story'];
+for (const name of scripts) require(`../src/${name}.js`);
 require('../tools/controller.js');
-const { Battle, Bonds, StoryData, TestPlayer } = globalThis;
+const { Battle, Bonds, Script, StoryData, TestPlayer } = globalThis;
 const dt = 1 / 60;
 
 function emptyField(heroId = 0, seed = 10) {
@@ -22,8 +22,9 @@ function emptyField(heroId = 0, seed = 10) {
   return run;
 }
 
-function runSimulation(heroId, seed, style) {
+function runSimulation(heroId, seed, style, easy = false) {
   const b = new Battle(heroId, seed);
+  b.easy = easy;
   const step = style === 'casual' ? 0.32 : style === 'novice' ? 0.2 : 0.15;
   while (b.time < 960 && b.state !== 'lost' && b.state !== 'won') {
     if (b.state === 'choice') b.choose(TestPlayer.chooseUpgrade(b, style));
@@ -195,7 +196,7 @@ test('3-chain rescue rolls back on hurt without losing broken chains and require
   assert.equal(b.canRescue, false, 'capacity stays 2 until Bell 1');
 });
 
-test('nine-bell schedule, blue bird escort, bell keeper keys, 3 altars and 3-phase Noctis work cleanly', () => {
+test('nine-bell schedule, blue bird escort, keys that need two people, 3 locks and 3-phase Noctis work cleanly', () => {
   const b = emptyField(0, 21);
 
   b.ticks = 60 * 60 - 1;
@@ -220,9 +221,11 @@ test('nine-bell schedule, blue bird escort, bell keeper keys, 3 altars and 3-pha
   b.ticks = 180 * 60 - 1;
   b.step(dt);
   assert.equal(b.bell, 3);
-  assert.ok(b.guard, 'Bell 3 must spawn a Bell Keeper');
+  assert.ok(b.guard, 'Bell 3 must spawn a key keeper');
   b._hit(b.guard, b.guard.maxHp * 3);
   assert.equal(b.keys, 1);
+  assert.equal(b.canSeal, false, 'nobody can turn the lock alone');
+  b.squad.push({ ...b.squad[0], heroId: 1, blades: [] });
   assert.equal(b.canSeal, true);
 
   b.keys = 3;
@@ -234,6 +237,7 @@ test('nine-bell schedule, blue bird escort, bell keeper keys, 3 altars and 3-pha
   }
   assert.equal(b.altarsCleared, 3);
   assert.ok(b.boss, 'boss summoned after 3 altars');
+  b.squad.length = 1;
   const boss = b.boss;
   boss.shotTimer = 999; boss.speed = 0;
 
@@ -315,55 +319,135 @@ test('Bonds covers all 36 unique heroine pairs symmetrically', () => {
   assert.equal(keys.size, 36);
 });
 
-test('StoryData keeps protagonist in focus with zero ally CG on rescue, clear 6-chapter plot, 27 bond episodes and 3 endings', () => {
-  assert.equal(StoryData.PROFILES.length, 9);
-  let epCount = 0;
-  for (let id = 0; id < 9; id++) {
-    const h = Battle.HEROES[id];
-    const p = StoryData.PROFILES[id];
-    assert.ok(h.attackTag, `hero ${id} has attackTag`);
-    assert.ok(p.bio.length > 20 && p.prologueBeat && p.prologueResolve && p.rescueLead.length === 2 && p.rescueJoin && p.altar1Line && p.altar2Line && p.dawn && p.keepsake);
-    const eps = StoryData.BOND_EPISODES[id];
-    assert.equal(eps.length, 3);
-    for (let k = 0; k < 3; k++) {
-      epCount++;
-      const sc = StoryData.buildBondScene(id, k);
-      assert.ok(sc && sc.title && sc.lines.some(l => l.choice && l.choice.length >= 2));
-      if (k === 0) assert.ok(sc.lines.some(l => l.cg === `memory-${id}`), `Ep.1 of hero ${id} shows memory CG`);
+// Every line a player can reach, including the replies behind each choice.
+const flatten = lines => lines.flatMap(l => l.choice ? l.choice.flatMap(c => flatten(c.reply)) : [l]);
+const voices = new Set([null, 'boss', 'rita', 'bird', 'letter', 'notebook', 'note', 'invite', 'scribble']);
+
+function checkScene(scene, name) {
+  assert.ok(scene && scene.lines.length > 5 && scene.title && scene.chapter, name);
+  for (const line of flatten(scene.lines)) {
+    assert.ok(line.text && line.text.length <= 88, `${name}: too long for the phone text box: ${line.text}`);
+    assert.ok(voices.has(line.speaker) || Battle.HEROES[line.speaker], `${name}: unknown speaker ${line.speaker}`);
+    assert.doesNotMatch(line.text, /undefined|[{}＋＞]|^(絵|音|場所|人)：/, name);
+    if (line.speaker === null && !line.name) assert.doesNotMatch(line.text, /^[^「」『』、。]{1,6}「/, `${name}: unregistered name`);
+  }
+}
+
+test('each of the nine stories reads through with every partner, and stays on its chosen protagonist', () => {
+  const titles = new Set();
+  for (let a = 0; a < 9; a++) {
+    const p = StoryData.PROFILES[a];
+    assert.ok(p.title && p.blurb && p.bio && p.awaken && p.boss && p.phase.length === 2 && p.rise && p.lend, `profile ${a}`);
+    assert.deepEqual(Object.keys(p.zones).sort(), Battle.ZONES.map(z => z.id).sort());
+    titles.add(p.title);
+
+    const prologue = StoryData.buildPrologue(a);
+    checkScene(prologue, `prologue ${a}`);
+    assert.equal(prologue.left, a);
+    assert.deepEqual(prologue.lines.find(l => l.choice).choice.map(c => c.perk), ['hp', 'power', 'bond']);
+
+    for (let b = 0; b < 9; b++) {
+      if (b === a) continue;
+      const pair = `${a} with ${b}`;
+      for (const first of [true, false]) {
+        const meet = StoryData.buildRescue(a, b, first);
+        checkScene(meet, 'meeting ' + pair);
+        assert.equal(flatten(meet.lines).some(l => l.cg), false, 'a meeting never cuts away to the ally');
+        assert.equal(meet.left, a);
+        assert.equal(meet.lines.some(l => l.choice), first);
+      }
+      const one = StoryData.buildAltarStory(1, a, b), two = StoryData.buildAltarStory(2, a, b);
+      checkScene(one, 'lock 1 ' + pair);
+      checkScene(two, 'lock 2 ' + pair);
+      assert.ok(one.lines.some(l => l.cg === 'memory-' + a), 'the first lock tells what the protagonist has been hiding');
+      const boss = StoryData.buildBossScene(a, b, [a, b], 3);
+      checkScene(boss, 'boss ' + pair);
+      assert.ok(boss.lines.some(l => l.cg === 'noctis'));
+    }
+
+    const options = songs => StoryData.buildBossScene(a, (a + 1) % 9, [a, (a + 1) % 9], songs).lines
+      .filter(l => l.choice).flatMap(l => l.choice.map(c => c.flag)).filter(Boolean);
+    assert.deepEqual(options(3), ['release', 'answer', 'duet']);
+    assert.deepEqual(options(2), ['release', 'answer'], 'the bird has to be caught three times for the third ending');
+    for (const ending of Object.keys(StoryData.ENDINGS)) {
+      const epilogue = StoryData.buildEpilogue(a, (a + 1) % 9, [a, (a + 1) % 9], ending);
+      checkScene(epilogue, `epilogue ${a} ${ending}`);
+      assert.equal(epilogue.ending, ending);
+      assert.ok(epilogue.lines.some(l => l.cg === 'dawn'));
+    }
+    for (let n = 0; n < 3; n++) {
+      const bird = StoryData.buildSong(a, n);
+      assert.ok(bird.lines.some(l => l.speaker === 'bird'), `bird ${a}-${n}`);
     }
   }
-  assert.equal(epCount, 27);
-  assert.equal(StoryData.MAIN_CHAPTERS.length, 6);
-  assert.deepEqual(Object.keys(StoryData.ENDINGS), ['release', 'answer', 'duet']);
+  assert.equal(titles.size, 9);
+  // Reading back without a recorded partner must still give a whole scene.
+  checkScene(StoryData.buildBossScene(0, null, [], 0), 'boss without a partner');
+});
 
-  const pro = StoryData.buildPrologue(0);
-  assert.equal(pro.left, 0);
-  assert.equal(pro.right, null);
-  assert.ok(pro.lines.some(l => l.cg === 'memory-0'));
-  assert.ok(pro.lines.some(l => l.choice && l.choice.length === 3));
+test('Rita visits nine people on her last day, and nine deliveries open the final chapter', () => {
+  assert.deepEqual(StoryData.VISITS.map(v => v.hero).sort(), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  const minutes = StoryData.VISITS.map(v => v.time.split(':').reduce((h, m) => h * 60 + Number(m), 0));
+  assert.deepEqual(minutes, minutes.toSorted((a, b) => a - b), 'her day runs from morning to evening');
+  assert.equal(StoryData.FINALE.chapters.length, 5);
+  StoryData.FINALE.chapters.forEach((_, n) => checkScene(StoryData.buildFinale(n), 'finale ' + n));
+  assert.equal(StoryData.buildFinale(5), null);
+});
 
-  // Rescue scenes must NEVER display an ally flashback CG and must open with the chosen protagonist speaking!
-  for (const first of [true, false]) {
-    const res = StoryData.buildRescue(0, 2, first);
-    assert.equal(res.lines[0].speaker, 0, 'chosen protagonist leads the rescue conversation');
-    assert.equal(res.lines.some(l => !!l.cg), false, 'rescue conversation must not interrupt with an ally CG');
-    assert.equal(res.lines.some(l => l.choice && l.choice.length === 2), first);
+test('27 bond episodes keep their guests and only the later two follow the ending', () => {
+  for (let id = 0; id < 9; id++) {
+    const episodes = StoryData.BOND_EPISODES[id];
+    assert.deepEqual(episodes.map(e => [e.ep, e.rank, e.after]), [[1, 1, false], [2, 2, true], [3, 3, true]]);
+    episodes.forEach((ep, n) => {
+      const scene = StoryData.buildBondScene(id, n);
+      checkScene(scene, `bond ${id}-${n}`);
+      assert.ok(scene.setting && scene.lines.some(l => l.choice?.length >= 2));
+      if (ep.guest !== null) assert.ok(flatten(scene.lines).some(l => l.speaker === ep.guest), `guest of ${id}-${n}`);
+    });
   }
+});
 
-  const alt1 = StoryData.buildAltarStory(1, 0, 2, 1, 'hand');
-  assert.ok(alt1.lines.some(l => l.cg === 'rita'));
-  assert.ok(alt1.lines.some(l => l.speaker === 0 && l.text === StoryData.PROFILES[0].altar1Line));
-
-  const bossSc = StoryData.buildBossScene(0, 2, [0, 2, 5], 3, 'hand');
-  assert.ok(bossSc.lines.some(l => l.cg === 'noctis'));
-  assert.ok(bossSc.lines.some(l => l.choice && l.choice.length === 3), '3 songs unlock the 3rd duet choice');
-
-  for (const decision of ['release', 'answer', 'duet']) {
-    const epi = StoryData.buildEpilogue(0, 2, [0, 2, 5, 3, 4], 3, decision, 'hand', 'bond');
-    assert.equal(epi.title, StoryData.ENDINGS[decision]);
-    assert.ok(epi.lines.some(l => l.cg === 'dawn'));
+test('no Japanese character is cut in half in the pages, scripts and documents', () => {
+  const root = path.join(__dirname, '..');
+  const files = fs.globSync(['*.{html,md}', '{src,tools,tests}/*.{js,cjs,css}', 'docs/**/*.md'], { cwd: root });
+  assert.ok(files.length > 30);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  for (const file of files) {
+    let text;
+    assert.doesNotThrow(() => { text = decoder.decode(fs.readFileSync(path.join(root, file))); }, `broken UTF-8 in ${file}`);
+    assert.ok(!text.includes('\u{FFFD}'), `replacement character in ${file}`);
   }
+});
 
+test('the script format reads narration, voices, staging, choices and inserted lines', () => {
+  const lines = Script.parse(`場所：食堂
+音：bell
+しずかだった。
+コハク「{A}、{B}、見て！」
+人：ミミ
+町の人「おはよう」
+絵：dawn
+＋extra
+＞ 笑う　｜　最大HP ＋20 #hp
+　リゼ「ふふ」
+　＋extra
+＞ だまる #answer
+　…………
+絵：なし
+リタの字「合格！」
+手帳「きまり／一、ひとりでのぼらない」`, { a: 0, b: 1, slots: { extra: 'ロゼ「晴れ！」' } });
+  assert.deepEqual(lines[0], { speaker: null, text: 'しずかだった。', sound: 'bell', place: '食堂' });
+  assert.equal(lines[1].text, 'リゼっち、ロゼっち、見て！', 'names follow the speaker');
+  assert.deepEqual([lines[2].name, lines[2].right], ['町の人', 4]);
+  assert.deepEqual([lines[3].speaker, lines[3].cg], [1, 'dawn']);
+  const [smile, silent] = lines[4].choice;
+  assert.deepEqual([smile.label, smile.perk, smile.reply.map(l => l.text)], ['笑う　｜　最大HP ＋20', 'hp', ['ふふ', '晴れ！']]);
+  assert.deepEqual([silent.label, silent.flag, silent.reply.length], ['だまる', 'answer', 1]);
+  assert.deepEqual([lines[5].speaker, lines[5].cg], ['scribble', undefined]);
+  assert.equal(lines[6].text, 'きまり\n一、ひとりでのぼらない', 'a slash breaks the line on written paper');
+});
+
+test('bond ranks, story perks, zones and awakenings reach the battle', () => {
   const b = emptyField(0, 77);
   const baseHp = b.maxHp;
   b.applyStoryBonus([3, 1, 1, 1, 1, 1, 1, 1, 1], 'power');
@@ -383,6 +467,48 @@ test('StoryData keeps protagonist in focus with zero ally CG on rescue, clear 6-
   assert.equal(b.squad[0].weaponLv, 4);
   assert.equal(b.lastAwaken, 0);
   assert.ok(b.events.includes('awaken'));
+});
+
+test('easy halves the damage, keeps a rescue going, and gets up again where normal play would end', () => {
+  const hit = (easy, damage) => {
+    const b = emptyField(0, 5);
+    Object.assign(b, { easy, formation: 'spread', focus: b.rescues[0] });
+    Object.assign(b.focus, { active: true, woken: true, progress: 0.3 });
+    b._hurt(damage);
+    return b;
+  };
+  const normal = hit(false, 40), easy = hit(true, 40);
+  assert.equal(normal.maxHp - normal.hp, 40);
+  assert.equal(easy.maxHp - easy.hp, 20);
+  assert.ok(normal.focus.progress < 0.3 && normal.focus.hurtUntil > 0);
+  assert.equal(easy.focus.progress, 0.3);
+  assert.equal(easy.focus.hurtUntil, 0);
+  assert.equal(hit(false, 9999).state, 'lost');
+
+  const b = emptyField(0, 5);
+  b.easy = true;
+  const wolf = b._spawn('wolf', b.player.x + 60, b.player.y);
+  b._fire({ x: b.player.x + 200, y: b.player.y }, Math.PI, 150, 8, 'enemy');
+  b._effect('warning', b.player, 60, 1, { damage: 20 });
+  for (let n = 1; n <= 3; n++) {
+    b.invuln = 0;
+    b._hurt(9999);
+    assert.deepEqual([b.state, b.falls, b.hp], ['playing', n, Math.ceil(b.maxHp * Battle.EASY_RISE)]);
+  }
+  assert.ok(b.events.includes('rise') && !b.events.includes('lost'));
+  assert.ok(Math.hypot(wolf.x - b.player.x, wolf.y - b.player.y) > 200, 'enemies are pushed back');
+  b._hurt(9999);
+  assert.equal(b.falls, 3, 'there is a moment to get away');
+  b.step(dt);
+  assert.equal(b.shots.filter(s => s.type === 'enemy').length, 0);
+  assert.equal(b.effects.filter(f => f.type === 'warning').length, 0);
+});
+
+test('on easy, someone who never dodges still reaches the morning', () => {
+  for (const [id, seed] of [[0, 11], [2, 12]]) {
+    const run = runSimulation(id, seed, 'novice', true);
+    assert.equal(run.state, 'won', `hero ${id} (seed ${seed}) got as far as ${run.time.toFixed(1)}s`);
+  }
 });
 
 test('regular play clears the 9-bell course in 10 to 15 minutes while idle and novice play fail', () => {

@@ -12,12 +12,28 @@
   <link rel="stylesheet" href="src/battle.css">
   <link rel="stylesheet" href="src/responsive.css">
   <link rel="stylesheet" href="src/night.css">
+  <link rel="stylesheet" href="src/story.css">
   <script>const assetPath = path => path;</script>
   <script defer src="src/data.js"></script>
   <script defer src="src/battle.js"></script>
   <script defer src="src/bonds.js"></script>
+  <script defer src="src/script.js"></script>
+  <script defer src="src/cast.js"></script>
+  <script defer src="src/route-0.js"></script>
+  <script defer src="src/route-1.js"></script>
+  <script defer src="src/route-2.js"></script>
+  <script defer src="src/route-3.js"></script>
+  <script defer src="src/route-4.js"></script>
+  <script defer src="src/route-5.js"></script>
+  <script defer src="src/route-6.js"></script>
+  <script defer src="src/route-7.js"></script>
+  <script defer src="src/route-8.js"></script>
+  <script defer src="src/finale.js"></script>
   <script defer src="src/episodes.js"></script>
+  <script defer src="src/episodes-2.js"></script>
+  <script defer src="src/episodes-3.js"></script>
   <script defer src="src/story.js"></script>
+  <script defer src="src/archive.js"></script>
   <script defer src="src/sound.js"></script>
   <script defer src="src/ornaments.js"></script>
   <script defer src="src/vn.js"></script>
@@ -33,6 +49,7 @@
     <div id="interface">
       <section id="title">
         <h1><img src="assets/logo.webp" alt="Crimson Nocturne"><span class="decorated">紅月のノクターン</span></h1>
+        <p class="title-lead"><span>今夜、王さまは、朝を止めた。</span><span>つかまらなかったのは、遅刻した、ひとりだけ。</span></p>
         <div class="title-actions">
           <button class="primary" data-action="heroes" data-icon="swords">ゲーム開始</button>
           <div class="pair trio">
@@ -42,7 +59,7 @@
           </div>
         </div>
       </section>
-      <div class="version">Ver. 5.1.0</div>
+      <div class="version">Ver. 6.0.0</div>
       <section id="heroes" hidden>
         <button class="back" data-action="title" data-icon="back">戻る</button>
         <h2><small>Crimson Nocturne</small><span class="decorated">主人公を選ぶ</span></h2>
@@ -58,26 +75,30 @@
             </div>
             <div class="showcase-wrap">
               <canvas id="showcase" width="720" height="336" aria-label="自動攻撃の実演"></canvas>
-              <div class="showcase-lock" hidden><strong>鎖に囚われている</strong><span>古城領の戦場で救出すると解放</span></div>
+              <div class="showcase-lock" hidden><strong>鎖につかまっている</strong><span>戦いの中で助けると、選べるようになる</span></div>
             </div>
             <div id="ability" aria-live="polite"></div>
           </section>
         </div>
-        <p class="departure-note"><b>1人で出撃</b>　最初に救った仲間が相棒に。最大5人で夜明けを目指す。</p>
+        <p class="departure-note"></p>
         <div class="hero-footer">
           <button class="secondary" data-action="profile" data-icon="heart">人物紹介・絆</button>
-          <button class="primary" data-action="start" data-icon="swords">出撃する</button>
+          <button class="primary" data-action="start" data-icon="swords">出かける</button>
+          <div class="mode" role="group" aria-label="難しさ">
+            <button data-action="mode" data-id="0" aria-pressed="true"><b>ふつう</b><small>倒れたら、今夜はここまで</small></button>
+            <button data-action="mode" data-id="1" aria-pressed="false"><b>やさしい</b><small>倒れても、立ち上がれる</small></button>
+          </div>
         </div>
-        <small class="estimate">戦闘時間の目安　10〜15分</small>
+        <small class="estimate"></small>
       </section>
       <section id="gallery" hidden>
         <button class="back" data-action="gallery-back" data-icon="back">戻る</button>
         <div class="gal-head">
-          <h2><small>Story &amp; Characters</small><span class="decorated">物語とヒロイン図鑑</span></h2>
+          <h2><small>Story &amp; Characters</small><span class="decorated">物語・図鑑</span></h2>
           <div class="gal-tabs" role="tablist">
-            <button role="tab" data-action="gal-tab" data-tab="heroes" aria-selected="true">ヒロイン図鑑・絆</button>
-            <button role="tab" data-action="gal-tab" data-tab="story" aria-selected="false">メインストーリー</button>
-            <button role="tab" data-action="gal-tab" data-tab="pairs" aria-selected="false">ペア掛け合い</button>
+            <button role="tab" data-action="gal-tab" data-tab="story" aria-selected="true">物語</button>
+            <button role="tab" data-action="gal-tab" data-tab="heroes" aria-selected="false">ヒロイン・絆</button>
+            <button role="tab" data-action="gal-tab" data-tab="pairs" aria-selected="false">ふたりの掛け合い</button>
           </div>
         </div>
         <div id="gal-body"></div>
@@ -153,6 +174,7 @@
           <button type="button" data-vn="log">履歴</button>
           <button type="button" data-vn="auto" aria-pressed="false">自動</button>
           <button type="button" data-vn="skip">スキップ</button>
+          <button type="button" data-vn="close" hidden>とじる</button>
         </div>
       </div>
       <div class="vn-stage">
@@ -165,7 +187,8 @@
       <div class="vn-box">
         <div class="vn-head"><strong class="vn-name"></strong><span class="vn-role"></span></div>
         <p class="vn-text"></p>
-        <span class="vn-next">クリック / Space で進む ◆</span>
+        <span class="vn-next"><span>クリック / Space で進む </span>◆</span>
+        <i class="vn-progress" aria-hidden="true"></i>
       </div>
     </section>
   </main>

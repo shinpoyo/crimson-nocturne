@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('@playwright/test');
+const { installPilot, nextStop, readScene } = require('./pilot.cjs');
 
 const root = path.resolve(__dirname, '..');
 const index = pathToFileURL(path.join(root, process.env.GAME_HTML || 'index.html')).href;
@@ -22,7 +23,7 @@ const shot = (page, name) => page.screenshot({
   path: path.join(root, '.work', `${name}.png`), animations: 'disabled'
 });
 
-async function openGame(t, mobile = false) {
+async function openGame(t, mobile = false, save = null) {
   const page = await browser.newPage({
     viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 810 },
     hasTouch: mobile, isMobile: mobile
@@ -37,6 +38,12 @@ async function openGame(t, mobile = false) {
     assert.deepEqual(errors, [], 'uncaught script errors or missing resources');
   });
   page.setDefaultTimeout(8000);
+  if (save) {
+    // Only the first load is seeded, so a reload shows what the game itself has stored.
+    await page.addInitScript(([key, value]) => {
+      if (!localStorage.getItem('nocturne-v6')) localStorage.setItem(key, value);
+    }, [save.key, JSON.stringify(save.data)]);
+  }
   await page.goto(index);
   await screen(page, 'title');
   return page;
@@ -57,6 +64,18 @@ async function observeRuns(page) {
   });
 }
 
+// Skip stops wherever a choice changes the run, so pick one and carry on to the end of the scene.
+async function skipStory(page, pick = 0) {
+  await vnVisible(page);
+  await page.locator('#vn [data-vn=skip]').click();
+  const choice = page.locator('#vn .vn-choices button').nth(pick);
+  if (await page.locator('#vn').isVisible() && await choice.isVisible()) {
+    await choice.click();
+    await page.locator('#vn [data-vn=skip]').click();
+  }
+  await vnHidden(page);
+}
+
 async function deploySolo(page, heroId = 0, skipPrologue = true) {
   await action(page, 'heroes').click();
   await screen(page, 'heroes');
@@ -66,8 +85,7 @@ async function deploySolo(page, heroId = 0, skipPrologue = true) {
   await action(page, 'start').click();
   await vnVisible(page);
   if (skipPrologue) {
-    await page.locator('#vn [data-vn=skip]').click();
-    await vnHidden(page);
+    await skipStory(page);
     await screen(page, 'battle');
   }
 }
@@ -80,7 +98,16 @@ test('fresh save locks 8 heroines in departure & gallery, plays Lize Ep.1 with C
   await action(page, 'gallery').click();
   await screen(page, 'gallery');
   assert.equal(await page.locator('.gal-thumb.locked').count(), 8, '8 heroines start locked');
+  assert.match(await page.locator('.route-head').innerText(), /リゼの物語\s*あしたの三時/);
+  assert.equal(await page.locator('.route .gal-chapter').count(), 6);
+  assert.equal(await page.locator('.route .gal-chapter:enabled').count(), 0, 'nothing has been read yet');
+  assert.equal(await page.locator('.ending-entry:disabled').count(), 3);
+  assert.equal(await page.locator('.deliveries li').count(), 9);
+  assert.equal(await page.locator('.finale-card.open').count(), 0);
+  await shot(page, 'story-new');
   await page.locator('.gal-thumb').nth(3).click();
+  assert.equal(await page.locator('.route.locked').isVisible(), true, 'a locked story only shows its cover');
+  await page.locator('.gal-tabs button[data-tab="heroes"]').click();
   assert.equal(await page.locator('.gal-portrait.locked').isVisible(), true);
   assert.equal(await page.locator('.gal-ep').first().isDisabled(), true, 'locked heroine episodes must stay disabled');
 
@@ -100,20 +127,20 @@ test('fresh save locks 8 heroines in departure & gallery, plays Lize Ep.1 with C
   assert.equal(await page.locator('#vn [data-vn=auto]').getAttribute('aria-pressed'), 'true');
   await page.locator('#vn [data-vn=auto]').click();
 
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 60; i++) {
     if (await page.locator('#vn .vn-choices button').first().isVisible()) {
       await page.locator('#vn .vn-choices button').first().click();
       break;
     }
     await page.locator('#vn .vn-box').click();
   }
+  await page.locator('#vn .vn-box').click(); // finish typing the reply
+  assert.match(await page.locator('#vn .vn-text').innerText(), /^「.+」$/, 'spoken lines carry quotation marks');
   await page.locator('#vn [data-vn=skip]').click();
   await vnHidden(page);
   assert.match(await page.locator('.gal-ep').first().innerText(), /既読/);
+  assert.match(await page.locator('.gal-ep').nth(1).innerText(), /リゼの物語を、最後まで読むと/, 'later episodes would spoil the ending');
 
-  await page.locator('.gal-tabs button[data-tab="story"]').click();
-  assert.equal(await page.locator('.gal-chapter').count(), 6);
-  assert.equal(await page.locator('.ending-entry').count(), 3);
   await page.locator('.gal-tabs button[data-tab="pairs"]').click();
   assert.equal(await page.locator('.gal-pair').count(), 36);
   await action(page, 'gallery-back').click();
@@ -147,7 +174,8 @@ test('departure locks unrescued heroines, prologue grants perk, field map marks 
   await action(page, 'heroes').click();
   await screen(page, 'heroes');
   assert.equal(await page.locator('#cast .hero.locked').count(), 8, 'only Lize starts unlocked');
-  assert.match(await page.locator('.departure-note').innerText(), /解放済み 1 \/ 9人/);
+  assert.match(await page.locator('.estimate').innerText(), /1 \/ 9人/);
+  assert.match(await page.locator('.departure-note').innerText(), /あしたの三時/, 'choosing a heroine shows her story');
   assert.match(await page.locator('#ability .attack-tag').innerText(), /斬撃/);
   await shot(page, 'pick-v5');
 
@@ -161,23 +189,16 @@ test('departure locks unrescued heroines, prologue grants perk, field map marks 
   await page.locator('#cast .hero').nth(0).click();
   assert.equal(await page.locator('#heroes [data-action=start]').isDisabled(), false);
   await page.locator('#kit [data-action=demo][data-id="4"]').click();
-  assert.match(await page.locator('#ability strong').innerText(), /紅月・真紅波/);
+  assert.match(await page.locator('#ability strong').innerText(), /薔薇の大剣・満開/);
   await page.locator('#kit [data-action=demo][data-id="1"]').click();
 
   await action(page, 'start').click();
   await vnVisible(page);
   await page.locator('#vn .vn-box').click();
+  assert.equal(await page.locator('#vn').getAttribute('data-voice'), 'narration', 'the story opens in the protagonist\'s own voice');
+  assert.match(await page.locator('#vn .vn-setting').innerText(), /薔薇館/);
   await shot(page, 'vn-prologue');
-
-  for (let i = 0; i < 20; i++) {
-    if (await page.locator('#vn .vn-choices button').nth(1).isVisible()) {
-      await page.locator('#vn .vn-choices button').nth(1).click();
-      break;
-    }
-    await page.locator('#vn .vn-box').click();
-  }
-  await page.locator('#vn [data-vn=skip]').click();
-  await vnHidden(page);
+  await skipStory(page, 1);
   await screen(page, 'battle');
   await page.waitForFunction(r => r.count === 1, runs);
   assert.equal(await runs.evaluate(r => r.current.squad.length), 1);
@@ -229,17 +250,11 @@ test('rescuing allies keeps protagonist focus without ally CG, permanently unloc
   await vnVisible(page);
   await page.locator('#vn .vn-box').click();
   assert.equal(await page.locator('#vn .vn-cg').isVisible(), false, 'rescue must NOT show ally flashback CG');
-  assert.equal(await page.locator('#vn .vn-name').innerText(), 'リゼ', 'protagonist must lead rescue dialogue');
+  assert.match(await page.locator('#vn .vn-chapter').innerText(), /リゼ編/, 'the meeting belongs to the chosen protagonist');
+  assert.equal(await page.locator('#vn .vn-portrait.left').getAttribute('data-hero'), '0');
+  assert.equal(await page.locator('#vn .vn-portrait.right').getAttribute('data-hero'), String(firstId));
   await shot(page, 'vn-rescue-focus');
-  for (let i = 0; i < 12; i++) {
-    if (await page.locator('#vn .vn-choices button').nth(1).isVisible()) {
-      await page.locator('#vn .vn-choices button').nth(1).click();
-      break;
-    }
-    await page.locator('#vn .vn-box').click();
-  }
-  await page.locator('#vn [data-vn=skip]').click();
-  await vnHidden(page);
+  await skipStory(page);
   assert.equal(await runs.evaluate(r => r.current.squad.length), 2);
   assert.equal(await runs.evaluate(r => r.current.partnerId), firstId);
 
@@ -252,8 +267,7 @@ test('rescuing allies keeps protagonist focus without ally CG, permanently unloc
   });
   await vnVisible(page);
   assert.equal(await page.locator('#vn .vn-cg').isVisible(), false, 'subsequent rescue must also have NO ally CG');
-  await page.locator('#vn [data-vn=skip]').click();
-  await vnHidden(page);
+  await skipStory(page);
   assert.equal(await runs.evaluate(r => r.current.squad.length), 3);
 
   // Let squad fight in front/beside leader in Vanguard & Flank to visually inspect action badges
@@ -284,21 +298,15 @@ test('rescuing allies keeps protagonist focus without ally CG, permanently unloc
   // Noctis CG confrontation with duet ending
   await runs.evaluate(({ current: b }) => { b.songs = 3; b._summonBoss(); });
   await vnVisible(page);
-  await page.locator('#vn .vn-box').click();
-  const noctisLoaded = await page.evaluate(() => {
-    const img = document.querySelector('#vn .vn-cg img');
-    return img && !document.querySelector('#vn .vn-cg').hidden && img.complete && img.naturalWidth > 100;
+  for (let i = 0; i < 40 && !await page.locator('#vn .vn-cg').isVisible(); i++) await page.locator('#vn .vn-box').click();
+  await page.waitForFunction(() => {
+    const img = document.querySelector('#vn .vn-cg[data-cg=noctis] img');
+    return img?.complete && img.naturalWidth > 100;
   });
-  assert.equal(noctisLoaded, true, 'Noctis full illustration CG must render');
-  for (let i = 0; i < 20; i++) {
-    if (await page.locator('#vn .vn-choices button').count() === 3) {
-      await page.locator('#vn .vn-choices button').nth(2).click();
-      break;
-    }
-    await page.locator('#vn .vn-box').click();
-  }
+  await shot(page, 'vn-noctis');
   await page.locator('#vn [data-vn=skip]').click();
-  await vnHidden(page);
+  assert.equal(await page.locator('#vn .vn-choices button').count(), 3, 'skipping stops at the choice of ending');
+  await skipStory(page, 2);
   await page.locator('#boss').waitFor();
 
   // Defeat Noctis -> Dawn Epilogue -> Victory Dialog shows unlock banner + Bond Rank UP + breakdown
@@ -307,23 +315,32 @@ test('rescuing allies keeps protagonist focus without ally CG, permanently unloc
     b.boss.shield = 0;
     b._hit(b.boss, b.boss.maxHp * 3);
   });
-  await vnVisible(page);
-  await page.locator('#vn [data-vn=skip]').click();
-  await vnHidden(page);
+  await skipStory(page);
   await dialog(page, 'won');
-  assert.match(await page.locator('#dialog .unlock-note').innerText(), /主人公解放/);
-  assert.match(await page.locator('#dialog .rank-up-note').innerText(), /絆ランクUP/);
+  assert.match(await page.locator('#dialog .story-note').innerText(), /お茶の約束[\s\S]*1 \/ 9/, 'the finished story delivers its gift');
+  assert.equal(await page.locator('#dialog .next-story').isVisible(), true, 'the next readable story is suggested');
+  assert.match(await page.locator('#dialog .unlock-note').innerText(), /主人公に選べる/);
+  assert.match(await page.locator('#dialog .rank-up-note').innerText(), /絆が深まった/);
   assert.equal(await page.locator('#dialog .contributor').count(), 3);
   await shot(page, 'won');
 
   // Verify newly rescued heroine is now unlocked in Gallery & playable on Departure screen!
   await page.locator('#dialog button[data-action=gallery]').click();
   await screen(page, 'gallery');
+  assert.equal(await page.locator('.ending-entry[data-ending="duet"]').isEnabled(), true, 'duet ending unlocked');
+  assert.equal(await page.locator('.met-face:enabled').count(), 2, 'both meetings can be read again');
+  assert.equal(await page.locator('.deliveries li.got').count(), 1);
+  await page.locator('[data-action=play-route]').click();
+  await vnVisible(page);
+  assert.match(await page.locator('#vn .vn-chapter').innerText(), /序章/);
+  await page.locator('#vn [data-vn=skip]').click();
+  assert.match(await page.locator('#vn .vn-chapter').innerText(), /出会い/, 'reading on moves to the next chapter');
+  await page.locator('#vn [data-vn=close]').click();
+  await vnHidden(page);
+  await page.locator('.gal-tabs button[data-tab="heroes"]').click();
   await page.locator('.gal-thumb').nth(firstId).click();
   assert.equal(await page.locator('.gal-portrait.locked').count(), 0, 'rescued heroine is now unlocked in gallery');
   assert.equal(await page.locator('.gal-ep').first().isDisabled(), false, 'Ep.1 unlocked for rescued heroine');
-  await page.locator('.gal-tabs button[data-tab="story"]').click();
-  assert.equal(await page.locator('.ending-entry[data-ending="duet"]').isDisabled(), false, 'duet ending unlocked');
   await action(page, 'gallery-back').click();
   await action(page, 'heroes').click();
   await screen(page, 'heroes');
@@ -340,11 +357,17 @@ test('portrait mobile (390x844) supports gradual unlock UI, map, touch controls 
   await screen(page, 'heroes');
   assert.equal(await page.locator('#cast .hero.locked').count(), 8);
   await shot(page, 'mobile-pick');
+  const pick = await page.evaluate(() => {
+    const r = s => document.querySelector(s).getBoundingClientRect();
+    return { note: r('.departure-note'), mode: r('.mode'), start: r('#heroes [data-action=start]') };
+  });
+  assert.ok(pick.mode.top >= pick.note.bottom && pick.mode.bottom <= pick.start.top, 'the difficulty sits between the story and the way out');
+  assert.ok(pick.mode.left >= 0 && pick.mode.right <= 390 && pick.start.right <= 390 && pick.start.bottom <= 844);
   await action(page, 'start').tap();
   await vnVisible(page);
+  assert.equal(await page.locator('#vn .vn-setting').isVisible(), true, 'the phone layout also says where we are');
   await shot(page, 'mobile-vn');
-  await page.locator('#vn [data-vn=skip]').tap();
-  await vnHidden(page);
+  await skipStory(page);
   await screen(page, 'battle');
   await page.waitForFunction(r => r.count === 1, runs);
 
@@ -384,4 +407,124 @@ test('portrait mobile (390x844) supports gradual unlock UI, map, touch controls 
     `#instructions (bottom ${boxes.inst.bottom}) must stay above #tactics (top ${boxes.tactics.top}) even with 12 relics`);
   assert.ok(boxes.inst.bottom <= boxes.skills.top - 4,
     `#instructions (bottom ${boxes.inst.bottom}) must stay above #skills (top ${boxes.skills.top})`);
+});
+
+test('easy can be chosen before leaving, after a defeat or in the settings, and falling down is not the end', async t => {
+  const page = await openGame(t, false, { key: 'nocturne-v6', data: { storyEvents: false, calm: true, mute: true } });
+  const runs = await observeRuns(page);
+  const fall = () => runs.evaluate(({ current: b }) => { b.invuln = 0; b._hurt(9999); });
+  const mode = i => page.locator('.mode button').nth(i);
+
+  await action(page, 'heroes').click();
+  assert.equal(await mode(0).getAttribute('aria-pressed'), 'true', 'a new save starts at the usual difficulty');
+  await action(page, 'start').click();
+  await page.waitForFunction(r => r.count === 1 && !r.current.easy, runs);
+  await fall();
+  await dialog(page, 'lost');
+  await shot(page, 'lost');
+  await action(page, 'retry-easy').click();
+  await unblocked(page);
+  await page.waitForFunction(r => r.count === 2 && r.current.easy, runs);
+
+  await fall();
+  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('立ち上がった'));
+  assert.equal(await runs.evaluate(r => r.current.state), 'playing');
+  assert.match(await page.locator('#chatter p').innerText(), /ころんでいないわ/, 'she has something to say about it');
+  await shot(page, 'easy-rise');
+
+  // The setting also works in the middle of a night.
+  await action(page, 'pause').click();
+  await action(page, 'options').click();
+  const setting = page.locator('#dialog [name=easy]');
+  assert.equal(await setting.inputValue(), '1');
+  await setting.selectOption('0');
+  assert.equal(await runs.evaluate(r => r.current.easy), false);
+  await setting.selectOption('1');
+  assert.equal(await runs.evaluate(r => r.current.easy), true);
+
+  await page.reload();
+  await action(page, 'heroes').click();
+  assert.equal(await mode(1).getAttribute('aria-pressed'), 'true', 'the choice is remembered');
+  await mode(0).click();
+  assert.deepEqual([await mode(0).getAttribute('aria-pressed'), await mode(1).getAttribute('aria-pressed')], ['true', 'false']);
+  await mode(1).click();
+  await action(page, 'start').click();
+  await screen(page, 'battle');
+});
+
+test('one whole night, played with ordinary inputs, is told in order from the invitation to breakfast', async t => {
+  const page = await openGame(t, false, { key: 'nocturne-v6', data: { mute: true, calm: true } });
+  await installPilot(page, 11);
+  await action(page, 'heroes').click();
+  await action(page, 'start').click();
+  const told = [];
+  const read = async pick => {
+    await vnVisible(page);
+    const pages = await readScene(page, pick);
+    assert.match(pages[0].chapter, /^リゼ編/);
+    told.push(pages[0].chapter.split('　')[1]);
+    for (const p of pages) assert.doesNotMatch(p.text, /undefined|[{}＋＞／]/);
+  };
+  await read(0);
+  let stop;
+  for (let i = 0; i < 160; i++) {
+    stop = await nextStop(page, 1000);
+    if (stop.kind === 'story') await read(stop.chapter.includes('第三幕') ? 2 : 0);
+    else if (stop.index == null) break;
+    else await page.keyboard.press(String(stop.index + 1));
+  }
+  assert.equal(stop.kind, 'won');
+  assert.ok(stop.t >= 540 && stop.t <= 900, `the night took ${stop.t} seconds`);
+  assert.deepEqual(told, ['序章', '出会い', '出会い', '小鳥の声', '第一幕', '出会い', '小鳥の声', '第二幕', '出会い', '小鳥の声', '第三幕', '終章']);
+  await page.locator('#dialog button[data-action=gallery]').click();
+  assert.equal(await page.locator('.route .gal-chapter:enabled').count(), 6, 'every chapter can be read again');
+  assert.equal(await page.locator('.ending-entry[data-ending="duet"]').isEnabled(), true);
+});
+
+test('nine delivered stories open the final chapter, and it reads through to the end', async t => {
+  const cast = { partner: 1, team: [0, 1], songs: 3, decision: 'release' };
+  const routes = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [i, {
+    chapters: { epilogue: cast }, met: {}, songs: 0, endings: { release: { ...cast, partner: (i + 1) % 9 } }
+  }]));
+  const page = await openGame(t, false, { key: 'nocturne-v6', data: { unlockedHeroes: [0, 1, 2, 3, 4, 5, 6, 7, 8], routes } });
+  await action(page, 'gallery').click();
+  assert.equal(await page.locator('.deliveries li.got').count(), 9);
+  assert.equal(await page.locator('.finale-card .gal-chapter').count(), 5);
+  await shot(page, 'finale-card');
+  await page.locator('.finale-card .route-play').click();
+  await vnVisible(page);
+  assert.match(await page.locator('#vn .vn-chapter').innerText(), /1 \/ 5/);
+  assert.equal(await page.locator('#vn .vn-portrait.left').getAttribute('data-hero'), 'rita');
+  for (let n = 2; n <= 5; n++) {
+    await page.locator('#vn [data-vn=skip]').click();
+    assert.match(await page.locator('#vn .vn-chapter').innerText(), new RegExp(`${n} / 5`));
+  }
+  assert.equal(await page.locator('#vn .vn-portrait.left').getAttribute('data-hero'), 'boss');
+  await page.locator('#vn [data-vn=skip]').click();
+  await vnHidden(page);
+  await page.reload();
+  await action(page, 'gallery').click();
+  assert.equal(await page.locator('.finale-card .ep-state', { hasText: '既読' }).count(), 5, 'progress is stored');
+});
+
+test('a save from the previous version keeps heroines, records and bonds, and starts the new story afresh', async t => {
+  const old = {
+    music: 20, unlockedHeroes: [0, 3], lead: 3, runs: 6, clears: 2,
+    records: Array.from({ length: 9 }, (_, i) => ({ plays: i === 3 ? 4 : 0, wins: i === 3 ? 2 : 0, best: 321, time: 700 })),
+    bondExp: [0, 0, 0, 100, 0, 0, 0, 0, 0], bonds: { '0-3': { wins: 1, time: 700 } },
+    readEpisodes: { 'bond-3-1': true }, unlockedChapters: { prologue: true, epilogue: true },
+    chapterCasts: { epilogue: { hero: 3, partner: 0, team: [3, 0] } }, endings: { answer: { hero: 3, partner: 0, team: [3, 0] } }, rescued: { 0: 3 }
+  };
+  const page = await openGame(t, false, { key: 'nocturne-v5', data: old });
+  await action(page, 'heroes').click();
+  assert.equal(await page.locator('#cast .hero.locked').count(), 7);
+  assert.equal(await page.locator('#cast .hero.read').count(), 0);
+  assert.match(await page.locator('#formation .member').innerText(), /アリシア/);
+  await action(page, 'profile').click();
+  assert.match(await page.locator('.gal-bond-head').innerText(), /Lv\.3/);
+  assert.match(await page.locator('.gal-ep').first().innerText(), /NEW/);
+  await page.locator('.gal-tabs button[data-tab="story"]').click();
+  assert.equal(await page.locator('.ending-entry:enabled').count(), 0);
+  await page.locator('.gal-tabs button[data-tab="pairs"]').click();
+  assert.equal(await page.locator('.gal-pair.open').count(), 1);
 });

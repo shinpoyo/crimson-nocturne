@@ -58,6 +58,9 @@
     static SHIELD_SECONDS = 7.5;
     static BELL_INTERVAL = 60;
     static LAST_BELL = 9;
+    // 「やさしい」で受けるダメージの割合と、立ち上がったときにもどるHPの割合。
+    static EASY_DAMAGE = 0.5;
+    static EASY_RISE = 0.6;
 
     constructor(heroId = 0, seed = Math.floor(Math.random() * 4294967296)) {
       if (!Number.isInteger(heroId) || !HEROES[heroId]) throw new RangeError('出撃するヒロインを選んでください');
@@ -118,6 +121,8 @@
       this.bloodBonus = 0;
       this.perkSpeed = 1;
       this.autoBurst = false;
+      this.easy = false; // 途中で切りかえてもいい
+      this.falls = 0;
       this.moveDist = 0;
       this.chaliceKills = 0;
       this.regenTimer = 0;
@@ -167,9 +172,10 @@
     get canRescue() { return !this.boss && this.squad.length < this.capacity; }
     get nextBell() { return this.bell < Battle.LAST_BELL ? (this.bell + 1) * Battle.BELL_INTERVAL - this.time : 0; }
     get nextEvent() {
-      return ['救出枠＋1', '青い小鳥', '鐘守襲来'][this.bell % 3];
+      return ['仲間の枠＋1', '青い小鳥', '鍵番'][this.bell % 3];
     }
-    get canSeal() { return !this.boss && this.keys > 0; }
+    // 錠前は大きくて、ひとりの力では回らない。
+    get canSeal() { return !this.boss && this.keys > 0 && this.squad.length > 1; }
     get guard() { return this.enemies.find(e => e.type === 'miniboss' && e.hp > 0); }
     get pressure() { return Math.min(1, this.time / (Battle.LAST_BELL * Battle.BELL_INTERVAL)); }
     get leaderHero() { return HEROES[this.player.heroId]; }
@@ -704,7 +710,7 @@
       this.effects = this.effects.filter(fx => fx.life > 0 && !fx.cancelled);
     }
 
-    // Three cycles of a new ally slot, a roaming songbird, and a keeper with an altar key.
+    // Three cycles of a new ally slot, a roaming songbird, and a keeper with a lock key.
     _clock() {
       if (this.boss) return;
       if (this.bell < Battle.LAST_BELL && this.ticks >= (this.bell + 1) * Battle.BELL_INTERVAL * HZ) {
@@ -933,7 +939,7 @@
       this.shots = this.shots.filter(s => s.type !== 'enemy');
       this.effects = this.effects.filter(fx => fx.type !== 'warning');
       this.boss = this._spawn('boss', bx, by);
-      Object.assign(this.boss, { name: '夜王ノクティス', shield: 1, shotTimer: 1.8, phase: 1, moveTimer: 5, pattern: '' });
+      Object.assign(this.boss, { name: 'ノクティス', shield: 1, shotTimer: 1.8, phase: 1, moveTimer: 5, pattern: '' });
       this.bossStarted = this.time;
       this._sound('boss');
       this._effect('blast', this.boss, 130, 0.72);
@@ -1011,7 +1017,7 @@
       if (!this.boss && this.time >= this.nextRaid) {
         const pack = Math.floor(this.time / 60) % 3;
         this.nextRaid += 60;
-        this.lastRaid = ['狩りの夜', '亡霊の行進', '鉄鎧の包囲'][pack];
+        this.lastRaid = ['狼のむれ', '亡霊の行列', '鎧の騎士たち'][pack];
         const groups = [
           ['wolf', 'bat', 'wolf', 'bat', 'wolf', 'bat', 'wolf', 'bat'],
           ['ghost', 'ghost', 'bat', 'ghost', 'ghost', 'bat', 'ghost', 'bat'],
@@ -1155,23 +1161,23 @@
       const phase = boss.phase;
       const pattern = boss.volley++ % (phase === 1 ? 3 : 4);
       if (pattern === 0) {
-        boss.pattern = '葬鐘';
+        boss.pattern = '鐘のひびき';
         this._effect('warning', this.player, 84, 1.15, { damage: 25 });
         const count = 2 + phase;
         for (let i = 0; i < count; i++) {
           this._effect('warning', offset(this.player, a + i * TAU / count, 178), 54, 1.48, { damage: 21 });
         }
       } else if (pattern === 1) {
-        boss.pattern = '紅月の輪';
+        boss.pattern = '赤い月の輪';
         const count = 9 + phase * 3;
         const rotation = a + 0.18 * (boss.volley % 5);
         for (let i = 0; i < count; i++) this._fire(boss, rotation + i * TAU / count, 153 + phase * 15, 10);
       } else if (pattern === 2) {
-        boss.pattern = '夜羽';
+        boss.pattern = '黒い羽';
         const count = 3 + 2 * phase;
         for (let i = 0; i < count; i++) this._fire(boss, a + (i - (count - 1) / 2) * 0.24, 221, 11);
       } else {
-        boss.pattern = '逆さ時計';
+        boss.pattern = '止まった時計';
         for (let i = -3; i <= 3; i++) {
           const pt = offset(this.player, a + Math.PI / 2, i * 96);
           this._effect('warning', pt, 57, 1.4, { damage: 24 });
@@ -1690,22 +1696,42 @@
         this._sound('aegis');
         return;
       }
-      const reduced = Math.max(1, Math.round(damage * (this.player.heroId === 2 ? 0.85 : 1) * (this.formation === 'trail' ? 0.9 : 1)));
+      const reduced = Math.max(1, Math.round(damage * (this.player.heroId === 2 ? 0.85 : 1) * (this.formation === 'trail' ? 0.9 : 1) * (this.easy ? Battle.EASY_DAMAGE : 1)));
       this.comboTimer = this.combo = 0;
       this.hitsTaken++;
       this.damageTaken += Math.min(this.hp, reduced);
       const r = this.focus;
-      if (r?.active && r.heroId != null) {
+      if (r?.active && r.heroId != null && !this.easy) {
         r.progress = Math.max(r.chains / 3, r.progress - 0.065);
         r.hurtUntil = this.time + 0.85;
       }
       this.hp = Math.max(0, this.hp - reduced);
       this.invuln = 0.72;
       this._sound('hurt');
-      if (this.hp === 0) {
+      if (this.hp > 0) return;
+      if (this.easy) this._rise();
+      else {
         this.state = 'lost';
         this._sound('lost');
       }
+    }
+
+    // 「やさしい」では、倒れても、その場で立ち上がる。まわりを押しもどして、三秒だけ無敵。
+    _rise() {
+      const p = this.player;
+      this.falls++;
+      this.hp = Math.ceil(this.maxHp * Battle.EASY_RISE);
+      this.invuln = 3;
+      for (const shot of this.shots) if (shot.type === 'enemy') shot.life = 0;
+      for (const fx of this.effects) if (fx.type === 'warning') fx.cancelled = true;
+      for (const e of this.enemies) {
+        if (e === this.boss || sqDist(p, e) > 260 ** 2) continue;
+        const to = offset(e, direction(p, e), 150);
+        e.x = limit(to.x, WORLD.x - 24);
+        e.y = limit(to.y, WORLD.y - 24);
+      }
+      this._effect('seal', p, 230, 0.7, { color: this.leaderHero.color });
+      this._sound('rise');
     }
 
     _heal(amount, silent = false) {
@@ -1730,7 +1756,7 @@
           return {
             kind: 'weapon', heroId: m.heroId, icon: h.weapon, color: h.color,
             rarity: evolved ? 'legend' : nextLv === 3 ? 'rare' : 'common',
-            badge: evolved ? '覚醒進化' : `Lv.${nextLv}`,
+            badge: evolved ? '覚醒' : `Lv.${nextLv}`,
             name: evolved ? h.evolvedName : `${h.name}・${h.skill}`,
             description: h.tiers[nextLv - 1]
           };
@@ -1744,7 +1770,7 @@
           return {
             kind: 'relic', relicId: r.id, icon: r.icon, color: r.color,
             rarity: r.rarity,
-            badge: nextLv === 1 ? '聖遺物' : `聖遺物 Lv.${nextLv}`,
+            badge: nextLv === 1 ? '宝物' : `宝物 Lv.${nextLv}`,
             name: r.name,
             description: r.desc
           };
@@ -1779,8 +1805,8 @@
       while (cards.length < 3) {
         cards.push({
           kind: 'blessing', icon: 'crown', color: '#ffd875', rarity: 'rare',
-          badge: '極限強化', name: '紅月の祝福',
-          description: 'パーティ全員の攻撃力 +15% ＆ HPを50回復'
+          badge: '声援', name: 'みんなの「せーの」',
+          description: '全員の攻撃力 +15%、HPを50回復'
         });
       }
       this.choices = cards;

@@ -283,7 +283,7 @@
       ctx.fillStyle = '#b692a5'; ctx.fillRect(-13,-5,26,18);
       disc(0, 2, 3, '#301628');
       ctx.restore();
-      label('祭壇・鐘守の鍵', a.x, a.y + 66, '#ccb7c8', 14);
+      label(b.keys > 0 ? '錠前・ふたりで開ける' : '錠前・鍵番の鍵', a.x, a.y + 66, '#ccb7c8', 14);
       return;
     }
     const pulse = 0.5 + 0.5 * Math.sin(t * 4 + a.id);
@@ -302,7 +302,7 @@
     star(-6, 4, 9, '#fff5d1');
     meter(0, 0, a.r + 4, a.progress, a.active, '#ffcf5c');
     ctx.restore();
-    label(a.active ? `解放中 ${Math.floor(a.progress * 100)}%` : `祭壇・${a.reward}`, a.x, a.y + a.r + 24, a.active ? '#ffe89e' : '#ffb8c7', 16);
+    label(a.active ? `開けている ${Math.floor(a.progress * 100)}%` : `錠前・${a.reward}`, a.x, a.y + a.r + 24, a.active ? '#ffe89e' : '#ffb8c7', 16);
   }
 
   function drawRescue(r, t, b) {
@@ -341,7 +341,7 @@
       ctx.restore();
     }
     ctx.restore();
-    label(open ? (r.active ? h.name : h.name + 'を救出') : h.name + '・封印中',
+    label(open ? (r.active ? h.name : h.name + 'を助ける') : h.name + '・まだ行けない',
       r.x, r.y + (open ? 75 : 57), open ? '#befff0' : '#b4a9c0', open ? 16 : 13);
   }
 
@@ -378,7 +378,7 @@
     poly([-15, 18, -10, -22, 0, -34, 10, -22, 15, 18], '#2b2447', '#f7d89c', 2);
     star(0, -14 + Math.sin(t * 4) * 3, 10, '#aef6ff');
     ctx.restore();
-    label('契約の石碑', s.x, s.y + s.r + 20, '#b5f3ff', 15);
+    label('ほこら', s.x, s.y + s.r + 20, '#b5f3ff', 15);
   }
 
   function drawChest(c, t) {
@@ -393,7 +393,7 @@
     poly([-4, -6, 4, -6, 4, 5, -4, 5], '#ffe58f');
     star(0, -22, 8 + Math.sin(t * 8) * 2, '#fff9cf');
     ctx.restore();
-    label('聖遺物宝箱', c.x, c.y + 34, '#ffe594', 14);
+    label('宝箱', c.x, c.y + 34, '#ffe594', 14);
   }
 
   function drawGem(g, t) {
@@ -902,8 +902,8 @@
     };
     if (b.boss) add(b.boss,'#ff7796','ノクティス');
     else {
-      if (b.guard) add(b.guard,'#efb5ff','鐘守');
-      if (b.canSeal) add(nearest(b.altars.filter(a => !a.done)),'#ffc07a','祭壇');
+      if (b.guard) add(b.guard,'#efb5ff','鍵番');
+      if (b.canSeal) add(nearest(b.altars.filter(a => !a.done)),'#ffc07a','錠前');
       if (b.escort) add(b.escort,'#89ffec','青い小鳥');
       if (b.canRescue) {
         const r = b.rescues.find(o => b.trackId === o.heroId && !o.done) || nearest(b.rescues.filter(o => !o.done));

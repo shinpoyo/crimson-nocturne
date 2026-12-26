@@ -4,157 +4,157 @@
   const WORLD = { x: 1800, y: 1300 };
 
   const ZONES = [
-    { id: 'cathedral', name: '紅月の大聖堂広場', x: 0, y: 0, r: 540, tint: '#6f42c11f', accent: '#f0b67f' },
-    { id: 'observatory', name: '星詠みの庭園', x: -1020, y: -680, r: 640, tint: '#3b66f51d', accent: '#7fd0ff' },
-    { id: 'labyrinth', name: '深紅の薔薇迷宮', x: 1040, y: -650, r: 640, tint: '#e0245420', accent: '#ff6987' },
-    { id: 'graveyard', name: '古城の墓所', x: -1040, y: 690, r: 640, tint: '#19947b1d', accent: '#6effd3' },
-    { id: 'shrine', name: '桜舞う宵宮の回廊', x: 1020, y: 680, r: 640, tint: '#ff70961e', accent: '#ffb2c4' }
+    { id: 'cathedral', name: '大聖堂の広場', x: 0, y: 0, r: 540, tint: '#6f42c11f', accent: '#f0b67f' },
+    { id: 'observatory', name: '天文台の庭', x: -1020, y: -680, r: 640, tint: '#3b66f51d', accent: '#7fd0ff' },
+    { id: 'labyrinth', name: '薔薇の迷路', x: 1040, y: -650, r: 640, tint: '#e0245420', accent: '#ff6987' },
+    { id: 'graveyard', name: 'お城の墓地', x: -1040, y: 690, r: 640, tint: '#19947b1d', accent: '#6effd3' },
+    { id: 'shrine', name: '桜のお社', x: 1020, y: 680, r: 640, tint: '#ff70961e', accent: '#ffb2c4' }
   ];
 
   const FORMATIONS = {
     trail: {
       id: 'trail', name: '並走', key: 'Q', icon: 'trail',
-      short: '左右に並んで前線を張る・被ダメージ −10%',
+      short: '左右にならんで歩く・受けるダメージ −10%',
       speedMul: 1.0, hasteMul: 1.0, threadMul: 1.45, rangeMul: 1.0
     },
     spread: {
-      id: 'spread', name: '包囲展開', key: 'E', icon: 'spread',
-      short: '広く展開し祭壇・結界を囲む',
+      id: 'spread', name: '展開', key: 'E', icon: 'spread',
+      short: '広くひろがって、錠前や結界を囲む',
       speedMul: 0.94, hasteMul: 1, threadMul: 1.15, rangeMul: 1.12
     },
     vanguard: {
-      id: 'vanguard', name: '突撃陣', key: 'R', icon: 'vanguard',
-      short: '前方にV字展開し高速移動＆連射力アップ',
+      id: 'vanguard', name: '突撃', key: 'R', icon: 'vanguard',
+      short: '前にV字でならぶ・足と攻撃が速くなる',
       speedMul: 1.13, hasteMul: 1.12, threadMul: 0.65, rangeMul: 0.88
     }
   };
 
   const HEROES = [
     {
-      id: 0, name: 'リゼ', title: '紅月の吸血姫', color: '#ff4667', weapon: 'sword',
-      hp: 130, speed: 245, skill: '紅蓮の剣',
+      id: 0, name: 'リゼ', title: '薔薇館の吸血鬼', color: '#ff4667', weapon: 'sword',
+      hp: 130, speed: 245, skill: '薔薇の大剣',
       attackTag: '斬撃', description: '近くの敵へ向き直り、赤い半月でまとめて斬る',
-      leaderName: '紅蓮の威圧', leaderDesc: '剣・鎌・氷刃と光の糸の威力 +20%',
-      evolvedName: '紅月・真紅波',
+      leaderName: '百年ぶんの本気', leaderDesc: '剣・鎌・氷刃と光の糸の威力 +20%',
+      evolvedName: '薔薇の大剣・満開',
       tiers: [
-        '大剣で前方の敵を広く薙ぎ払う',
-        '斬撃範囲が拡大し、威力が大きく上昇',
-        '前後二連撃になり、敵を強く押し戻す',
-        '【覚醒】斬撃と同時に貫通する巨大な真紅の衝撃波を放つ！'
+        '大きな剣で、前の敵をまとめて斬る',
+        '剣のとどく範囲が広がり、威力も大きく上がる',
+        '前とうしろの二連撃になり、敵を強く押しもどす',
+        '【覚醒】ひと振りごとに、敵をつらぬく大きな赤い衝撃波が飛ぶ！'
       ],
-      joinLine: 'もう、無茶するんだから！ ほら、背中は私に任せなさい！'
+      joinLine: 'お誘い、ありがとう！ ……ねえ、いまの返事、変じゃなかった？'
     },
     {
-      id: 1, name: 'ロゼ', title: '星屑の魔女', color: '#eb7eff', weapon: 'bolt',
-      hp: 95, speed: 255, skill: '魔弾の薔薇',
-      attackTag: '追尾', description: '紫の星弾が弧を描き、離れた敵を追いかける',
-      leaderName: '星詠みの加速', leaderDesc: '全員の攻撃速度 +12%、ダッシュ回復短縮',
-      evolvedName: '星屑メテオ',
+      id: 1, name: 'ロゼ', title: '天文台の予報士', color: '#eb7eff', weapon: 'bolt',
+      hp: 95, speed: 255, skill: '追いかけ星',
+      attackTag: '追尾', description: '紫の星がカーブして、離れた敵を追いかける',
+      leaderName: '夜型の元気', leaderDesc: '全員の攻撃速度 +12%、ダッシュ回復短縮',
+      evolvedName: '流れ星、ひと月ぶん',
       tiers: [
-        '敵を自動追尾する星の魔弾を二発放つ',
-        '魔弾が四発に増え、弾速が上昇',
-        '魔弾が着弾時に爆発し周囲を巻き込む',
-        '【覚醒】六連星弾に加え、着弾点へ流星雨を降り注ぐ！'
+        '敵を追いかける星を、二発うつ',
+        '星が四発にふえて、飛ぶのも速くなる',
+        '星が当たると爆発して、まわりもまきこむ',
+        '【覚醒】星は六発。当たったところへ、流れ星がどっさり降る！'
       ],
-      joinLine: 'まかせてー！ 外れちゃっても星弾が追いかけるからねっ！'
+      joinLine: 'まかせて！ 星、ちゃんと当たるよ！ ……たぶん！'
     },
     {
-      id: 2, name: 'セレナ', title: '氷雪の修道女', color: '#64d9ff', weapon: 'ice',
-      hp: 115, speed: 238, skill: '氷輪の刃',
-      attackTag: '氷環', description: '水色の氷刃が輪を描く。刃の通り道で敵を減速',
-      leaderName: '聖女の加護', leaderDesc: '被ダメージ −15%、10秒ごとにHPを2回復',
-      evolvedName: '絶対零度・聖氷環',
+      id: 2, name: 'セレナ', title: '救護所のシスター', color: '#64d9ff', weapon: 'ice',
+      hp: 115, speed: 238, skill: '氷の輪',
+      attackTag: '氷の輪', description: '水色の氷の刃が、まわりをくるくる回る。ふれた敵は遅くなる',
+      leaderName: '応急手当', leaderDesc: '被ダメージ −15%、10秒ごとにHPを2回復',
+      evolvedName: '氷の輪・二重まる',
       tiers: [
-        '周囲を高速回転する四枚の氷刃を展開',
-        '氷刃が六枚に増え、強い減速を与える',
-        '回転速度と半径が拡大し接触敵を凍らせる',
-        '【覚醒】内外二重の八枚氷輪で敵の足を止める！'
+        '氷の刃が四枚、まわりをくるくる回る',
+        '刃が六枚にふえて、敵をもっと遅くする',
+        '輪が大きく、速くなり、ふれた敵を凍らせる',
+        '【覚醒】内と外、二重の輪で、敵の足を止める！'
       ],
-      joinLine: '危ないので私の氷の輪の内側へどうぞ。すぐお守りしますね。'
+      joinLine: 'けがをしたら、すぐ言ってくださいね。……かくしても、わかりますよ。'
     },
     {
-      id: 3, name: 'アリシア', title: '王家の雷騎士', color: '#ffdd65', weapon: 'lightning',
-      hp: 125, speed: 240, skill: '王家の雷剣',
-      attackTag: '連雷', description: '金色の稲妻が近くの敵から次の敵へ飛び移る',
-      leaderName: '騎士団の号令', leaderDesc: '全員のクリティカル率 +14%、奥義ゲージ上昇 +20%',
-      evolvedName: '天罰サンダーストーム',
+      id: 3, name: 'アリシア', title: 'お城の騎士', color: '#ffdd65', weapon: 'lightning',
+      hp: 125, speed: 240, skill: '雷の剣',
+      attackTag: '連鎖', description: '金色の稲妻が、近くの敵から次の敵へ飛びうつる',
+      leaderName: '全員、整列！', leaderDesc: '全員のクリティカル率 +14%、奥義ゲージ上昇 +20%',
+      evolvedName: '雷の剣・最大出力',
       tiers: [
-        '最大四体へ連鎖する黄金の雷撃を放つ',
-        '連鎖数が六体に増え、連射速度が向上',
-        '最大八体連鎖に加え、感電爆発を誘発する',
-        '【覚醒】十体まで連鎖。三体ごとに上空から雷を落とす！'
+        '四体までつながる、金色の稲妻をはなつ',
+        '六体までつながり、うつのも速くなる',
+        '八体までつながり、しびれた敵が爆発する',
+        '【覚醒】十体までつながる。三体ごとに、空からも雷が落ちる！'
       ],
-      joinLine: '助かったわ！ よし、雷剣でばっちり援護してあげるからね！'
+      joinLine: '騎士アリシア、合流したわ！ ……き、急に大きい音、出さないでよ？'
     },
     {
-      id: 4, name: 'ミミ', title: '夜館の猫耳メイド', color: '#ffa6be', weapon: 'knife',
-      hp: 100, speed: 278, skill: '猫爪ナイフ',
-      attackTag: '投刃', description: '銀の短剣を扇状に投げる。近づけば全弾命中',
-      leaderName: '黒猫の俊足', leaderDesc: 'パーティ移動速度 +16%、結晶回収範囲 +55%',
-      evolvedName: '千本猫爪乱舞',
+      id: 4, name: 'ミミ', title: 'お城のメイド', color: '#ffa6be', weapon: 'knife',
+      hp: 100, speed: 278, skill: '銀のナイフ',
+      attackTag: '投げナイフ', description: '銀のナイフを扇の形に投げる。近づけば、ぜんぶ当たる',
+      leaderName: 'メイドのはや歩き', leaderDesc: '全員の移動速度 +16%、結晶を拾える範囲 +55%',
+      evolvedName: '銀のナイフ・大そうじ',
       tiers: [
-        '三本の銀ナイフを扇状に素早く投げる',
-        '五本に増加し、投擲間隔がさらに短縮',
-        '命中したナイフが別の敵へ跳弾するようになる',
-        '【覚醒】七本の貫通＋跳弾ナイフを怒涛の速度で乱れ打つ！'
+        '銀のナイフを三本、すばやく投げる',
+        '五本にふえて、投げるのも速くなる',
+        '当たったナイフが、別の敵へはねかえる',
+        '【覚醒】七本。つらぬいて、はねかえって、敵をきれいに片づける！'
       ],
-      joinLine: 'ミミもお手伝いしますにゃ！ ナイフの早業、見ててくださいね！'
+      joinLine: 'ミミ、お供いたしますにゃ。……お荷物、お持ちしましょうか。'
     },
     {
-      id: 5, name: '椿', title: '桜花の退魔巫女', color: '#ff8c84', weapon: 'charm',
-      hp: 110, speed: 245, skill: '桜花結界',
-      attackTag: '結界', description: '敵の足元に桜の印を置き、円の内側を繰り返し祓う',
-      leaderName: '神楽の霊域', leaderDesc: '全武器の範囲 +15%、祭壇と救出の解放速度 +10%',
-      evolvedName: '満開・神楽大結界',
+      id: 5, name: '椿', title: '桜のお社の巫女', color: '#ff8c84', weapon: 'charm',
+      hp: 110, speed: 245, skill: '桜の結界',
+      attackTag: '結界', description: '敵の足もとに桜の印を置く。円の中の敵を、何度もはらう',
+      leaderName: 'お社のごりやく', leaderDesc: '全員の武器の範囲 +15%、錠前と鎖をはずす速さ +10%',
+      evolvedName: '桜の結界・花ふぶき',
       tiers: [
-        '敵の足元に桜の霊符結界を張り三度祓う',
-        '結界が大型化し、範囲内の敵を減速させる',
-        '二か所同時展開になり浄化回数が増加',
-        '【覚醒】満開の桜吹雪大結界が連続浄化しパーティHPも癒やす！'
+        '敵の足もとに桜の印を置き、三回はらう',
+        '印が大きくなり、中の敵を遅くする',
+        '印が二か所になり、はらう回数もふえる',
+        '【覚醒】大きな花ふぶきが敵をはらい、みんなのHPも回復する！'
       ],
-      joinLine: 'お待たせしましたわ。桜の結界でみなさんをお守りしますね。'
+      joinLine: 'はい、よろこんで。……ふふ。これは、ほんとうに、よろこんで。'
     },
     {
-      id: 6, name: 'フィオナ', title: '翠風のエルフ弓手', color: '#6bffb0', weapon: 'arrow',
-      hp: 100, speed: 262, skill: '翠風の弓',
-      attackTag: '貫通', description: '緑の矢で一直線に貫く。敵を一列に誘い込もう',
-      leaderName: '森風の炯眼', leaderDesc: '全員の攻撃威力 +15%、クリティカル倍率上昇',
-      evolvedName: '星貫く翡翠の嵐',
+      id: 6, name: 'フィオナ', title: '森の射手', color: '#6bffb0', weapon: 'arrow',
+      hp: 100, speed: 262, skill: '森の弓',
+      attackTag: '貫通', description: '緑の矢がまっすぐつらぬく。敵を一列にさそいこもう',
+      leaderName: '二キロ先の目', leaderDesc: '全員の攻撃威力 +15%、クリティカル倍率上昇',
+      evolvedName: '森の弓・三本矢',
       tiers: [
-        '敵を貫通する超高速の翠光の矢を射る',
-        '二本の同時射撃になり射程と威力が上昇',
-        '貫通した敵の足元に翠風の衝撃を起こす',
-        '【覚醒】三連の極太翠風レーザー矢が画面端まで貫き薙ぎ払う！'
+        '敵をつらぬく、とても速い緑の矢を射る',
+        '矢が二本になり、とどく距離と威力が上がる',
+        'つらぬいた敵の足もとに、強い風がおきる',
+        '【覚醒】太い矢が三本。画面のはしまで、まっすぐつらぬく！'
       ],
-      joinLine: 'ありがとう！ 足元はお願いね、遠くの敵は全部わたしが射抜くから！'
+      joinLine: '遠くは、まかせろ。……足もとは、たのむ。'
     },
     {
-      id: 7, name: 'ルル', title: '宵闇の小悪魔', color: '#ba8bff', weapon: 'scythe',
-      hp: 115, speed: 250, skill: '夢喰いの鎌',
-      attackTag: '吸収', description: '紫の大鎌で全周を斬る。命中時に時々HPを吸収',
-      leaderName: '小悪魔の契約', leaderDesc: '鎌の吸収量が倍増、HP半分以下で全員の威力 +18%',
-      evolvedName: 'ナイトメア・リーパー',
+      id: 7, name: 'ルル', title: '夜市の夢売り', color: '#ba8bff', weapon: 'scythe',
+      hp: 115, speed: 250, skill: '夢売りの大鎌',
+      attackTag: '吸収', description: '紫の大鎌でぐるっと斬る。当たると、ときどきHPを吸いとる',
+      leaderName: 'ツケの倍返し', leaderDesc: '大鎌の吸収量が二倍、HPが半分以下なら全員の威力 +18%',
+      evolvedName: '大鎌の二本持ち',
       tiers: [
-        '大鎌で周囲を広く薙ぎ払いHPを少し吸収',
-        '鎌の射程が広がり、吸収回復量がアップ',
-        '大鎌の周囲に飛び出す紫の残影鎌を追加',
-        '【覚醒】巨大双鎌が全方位を連撃し、敵から魂を吸い取る！'
+        '大鎌でまわりを斬って、HPを少し吸いとる',
+        '鎌のとどく範囲と、吸いとるHPがふえる',
+        '紫のかげの鎌が、外がわへ飛びだす',
+        '【覚醒】大きな鎌を二本。ぐるぐる回って、たくさん吸いとる！'
       ],
-      joinLine: 'べ、別に嬉しくないし！ ほら、大鎌振るうから場所空けてよね！'
+      joinLine: '助っ人代、ツケにしとくから。……ほら、行くよ。'
     },
     {
-      id: 8, name: 'コハク', title: '蒼炎の妖狐', color: '#ffab45', weapon: 'fire',
-      hp: 110, speed: 255, skill: '狐火あそび',
-      attackTag: '狐火', description: '青い狐火が着弾点で弾け、巻き込んだ敵を燃やす',
-      leaderName: '妖狐の祭囃子', leaderDesc: '狐火と結界の威力 +20%、コンボ維持時間延長',
-      evolvedName: '九尾の蒼炎大爆発',
+      id: 8, name: 'コハク', title: 'お祭りの妖狐', color: '#ffab45', weapon: 'fire',
+      hp: 110, speed: 255, skill: '狐火',
+      attackTag: '爆発', description: '青い狐火が当たると、ぽんとはじけて、まわりの敵を燃やす',
+      leaderName: 'お祭りさわぎ', leaderDesc: '狐火と結界の威力 +20%、コンボが切れにくくなる',
+      evolvedName: '狐火・大花火',
       tiers: [
-        '着弾すると大きく弾ける蒼い狐火を灯す',
-        '狐火が二発になり、爆発範囲が拡大',
-        '爆発跡に燃え盛る蒼炎ゾーンが残留する',
-        '【覚醒】大爆発のたびに四方へ子狐火が飛び散り連鎖爆発する！'
+        '当たると大きくはじける、青い狐火を飛ばす',
+        '狐火が二発になり、爆発も大きくなる',
+        '爆発したあとに、青い炎がしばらく残る',
+        '【覚醒】爆発のたびに、小さい狐火が四方へ飛びちって、また爆発する！'
       ],
-      joinLine: 'わーい、一緒に行こっ！ あたしの狐火、あったかくて頼もしいよ！'
+      joinLine: 'うちも行く！ にぎやかなのは、まかせて！'
     }
   ];
 
@@ -172,70 +172,70 @@
 
   const RELICS = [
     {
-      id: 'spindle', name: '真紅の紡錘', icon: 'thread', rarity: 'rare', color: '#ff4f7b', max: 3,
-      desc: '光の糸の威力 +30%・幅拡大。糸で斬った敵を炎上させる'
+      id: 'spindle', name: '赤い糸巻き', icon: 'thread', rarity: 'rare', color: '#ff4f7b', max: 3,
+      desc: '光の糸の威力 +30%・太くなる。糸にふれた敵が燃える'
     },
     {
-      id: 'boots', name: '月影のブーツ', icon: 'dash', rarity: 'rare', color: '#6be4ff', max: 3,
-      desc: 'ダッシュのクール短縮＆通過跡に爆発する雷の残像を残す'
+      id: 'boots', name: '月夜のブーツ', icon: 'dash', rarity: 'rare', color: '#6be4ff', max: 3,
+      desc: 'ダッシュを早くまた使える。通ったあとに、はじける雷が残る'
     },
     {
-      id: 'watch', name: '双星の懐中時計', icon: 'haste', rarity: 'legend', color: '#ffdc75', max: 2,
+      id: 'watch', name: 'リタの懐中時計', icon: 'haste', rarity: 'legend', color: '#ffdc75', max: 2,
       desc: '陣形変更で4秒間、全員の攻撃速度 +30%（再使用12秒）'
     },
     {
-      id: 'chalice', name: '吸血鬼の聖杯', icon: 'heart', rarity: 'common', color: '#ff5d87', max: 3,
-      desc: '最大HP +18と即時回復。50体撃破ごとにHPを少し回復'
+      id: 'chalice', name: '薔薇館のティーカップ', icon: 'heart', rarity: 'common', color: '#ff5d87', max: 3,
+      desc: '最大HP +18、すぐに回復。50体たおすごとに、HPが少しもどる'
     },
     {
-      id: 'compass', name: '星詠みの羅針盤', icon: 'speed', rarity: 'common', color: '#78f5c1', max: 3,
+      id: 'compass', name: '天文台の羅針盤', icon: 'speed', rarity: 'common', color: '#78f5c1', max: 3,
       desc: '移動速度 +7%、回収範囲 +25%、経験値 +8%'
     },
     {
-      id: 'rose', name: '狂戦士の薔薇', icon: 'power', rarity: 'rare', color: '#ff385c', max: 3,
-      desc: '全攻撃力 +9%。さらにHPが減ると威力が最大 +30%'
+      id: 'rose', name: '負けん気の薔薇', icon: 'power', rarity: 'rare', color: '#ff385c', max: 3,
+      desc: '全員の攻撃力 +9%。HPが減るほど、さらに最大 +30%'
     },
     {
-      id: 'frostcrown', name: '氷結の聖冠', icon: 'ice', rarity: 'rare', color: '#7ce8ff', max: 2,
-      desc: '減速・炎上中の敵を倒すと周囲へ氷片が炸裂し連鎖ダメージ'
+      id: 'frostcrown', name: '氷の髪かざり', icon: 'ice', rarity: 'rare', color: '#7ce8ff', max: 2,
+      desc: '遅くなった敵や燃えている敵を倒すと、氷がまわりに飛びちる'
     },
     {
-      id: 'baton', name: '雷鳴の指揮棒', icon: 'lightning', rarity: 'legend', color: '#ffe46b', max: 2,
-      desc: 'クリティカル率 +8%。クリティカル時に周囲の敵へ紫電が連鎖'
+      id: 'baton', name: '雷の指揮棒', icon: 'lightning', rarity: 'legend', color: '#ffe46b', max: 2,
+      desc: 'クリティカル率 +8%。クリティカルが出ると、まわりの敵にも雷が飛ぶ'
     },
     {
-      id: 'rosary', name: '絆のロザリオ', icon: 'burst', rarity: 'rare', color: '#f39cff', max: 3,
-      desc: '奥義ゲージ上昇 +25%、発動時のオーバードライブ時間延長'
+      id: 'rosary', name: 'おそろいのブレスレット', icon: 'burst', rarity: 'rare', color: '#f39cff', max: 3,
+      desc: '奥義ゲージ +25%、奥義のあとのパワーアップが長くつづく'
     },
     {
-      id: 'foxbell', name: '妖狐の鈴', icon: 'fire', rarity: 'common', color: '#ffad4d', max: 3,
-      desc: '一定距離を移動するたびに追尾する青い狐火を自動で放つ'
+      id: 'foxbell', name: 'お祭りの鈴', icon: 'fire', rarity: 'common', color: '#ffad4d', max: 3,
+      desc: 'しばらく歩くたびに、敵を追いかける狐火が飛ぶ'
     },
     {
-      id: 'aegis', name: '守護天使の羽', icon: 'shield', rarity: 'legend', color: '#d8f3ff', max: 2,
-      desc: '一定間隔でダメージを1回無効化する聖なる光障壁を自動展開'
+      id: 'aegis', name: '天使の羽', icon: 'shield', rarity: 'legend', color: '#d8f3ff', max: 2,
+      desc: 'しばらくごとに光の壁が出て、ダメージを1回ふせぐ'
     },
     {
-      id: 'grimoire', name: '紅月の魔導書', icon: 'book', rarity: 'legend', color: '#c48aff', max: 2,
+      id: 'grimoire', name: 'みんなの交換日記', icon: 'book', rarity: 'legend', color: '#c48aff', max: 2,
       desc: '仲間1人につき全員の攻撃力 +3%、攻撃範囲 +2%'
     }
   ];
 
   const SHRINE_PACTS = [
     {
-      id: 'blood_power', name: '紅月の血契', icon: 'power', color: '#ff4268',
-      up: '全攻撃力 +14% ＆ 誰かの武器を1段階強化',
-      down: '代償：現在HPの25%を捧げる（最低1残る）'
+      id: 'blood_power', name: '力を借りる', icon: 'power', color: '#ff4268',
+      up: '全員の攻撃力 +14%、だれかの武器が1段階強くなる',
+      down: 'かわりに：いまのHPが25%減る（1は残る）'
     },
     {
-      id: 'frenzy_chest', name: '狂乱の呼び声', icon: 'skull', color: '#ffba49',
-      up: '即座に伝説級レリック候補を獲得＆奥義ゲージ満タン',
-      down: '代償：18秒間、魔物の出現速度と移動速度が上昇'
+      id: 'frenzy_chest', name: '大きな音で呼ぶ', icon: 'skull', color: '#ffba49',
+      up: 'めずらしい宝物をひとつもらう、奥義ゲージが満タン',
+      down: 'かわりに：18秒のあいだ、敵がふえて速くなる'
     },
     {
-      id: 'sanctuary', name: '白夜の祝福', icon: 'heart', color: '#64f5a8',
-      up: 'HPを40%回復＆最大HP +12＆周囲の敵を浄化',
-      down: '代償なし：安全に態勢を立て直す'
+      id: 'sanctuary', name: 'ひとやすみ', icon: 'heart', color: '#64f5a8',
+      up: 'HPが40%回復、最大HP +12、まわりの敵を追いはらう',
+      down: 'なにも減らない'
     }
   ];
 
@@ -249,9 +249,9 @@
   };
 
   const MINIBOSS_NAMES = [
-    { name: '紅鎧の死騎士', sprite: 'knight', color: '#ff5275' },
-    { name: '月影の巨狼フェンリル', sprite: 'wolf', color: '#ff9642' },
-    { name: '蒼炎の怨霊王', sprite: 'ghost', color: '#63d8ff' }
+    { name: '赤鎧の騎士', sprite: 'knight', color: '#ff5275' },
+    { name: '月夜の大狼', sprite: 'wolf', color: '#ff9642' },
+    { name: '青火の亡霊', sprite: 'ghost', color: '#63d8ff' }
   ];
 
   globalThis.GameData = {

@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test tests/*.test.cjs",
     "build": "node tools/pack.cjs",
-    "font": "node tools/font.cjs"
+    "font": "node tools/font.cjs",
+    "story": "node tools/story-book.cjs"
   },
   "type": "commonjs",
   "devDependencies": {

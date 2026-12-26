@@ -13,36 +13,42 @@
     return rank;
   };
 
-  const storageKey = 'nocturne-v5';
+  const storageKey = 'nocturne-v6';
   const saved = {
     music: 65,
     effects: 65,
     mute: false,
     numbers: true,
     autoBurst: false,
+    easy: false,
     storyEvents: true,
     calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
     lead: 0,
     unlockedHeroes: [0],
     fxLevel: 1,
-    chapterCasts: {},
-    rescued: {},
-    endings: {},
     runs: 0,
     clears: 0,
     records: heroes.map(() => ({ plays: 0, wins: 0, best: 0, time: 0 })),
     bonds: {},
     bondExp: heroes.map(() => 0),
     readEpisodes: {},
-    unlockedChapters: { prologue: true }
+    routes: {},
+    finale: 0
   };
+  const isRecord = value => !!value && typeof value === 'object' && !Array.isArray(value);
   try {
-    const raw = JSON.parse(localStorage.getItem(storageKey) || localStorage.getItem('nocturne-v4') || localStorage.getItem('nocturne-v3'));
-    if (raw && typeof raw === 'object') {
+    const current = JSON.parse(localStorage.getItem(storageKey));
+    const raw = current || JSON.parse(['v5', 'v4', 'v3'].map(v => localStorage.getItem('nocturne-' + v)).find(Boolean) || 'null');
+    if (isRecord(raw)) {
+      // Version 6 replaced the whole story. Heroines, records and bonds carry over; reading starts afresh.
+      if (!current) for (const key of ['readEpisodes', 'unlockedChapters', 'chapterCasts', 'endings']) delete raw[key];
+      const oldRescues = raw.rescued;
+      if (!current) delete raw.rescued;
       Object.assign(saved, raw);
       if (raw.lead == null && Array.isArray(raw.pair)) saved.lead = raw.pair[0];
       if (!Number.isInteger(saved.lead) || !heroes[saved.lead]) saved.lead = 0;
       delete saved.pair;
+      saved.easy = saved.easy === true;
       if (!Array.isArray(saved.records) || saved.records.length !== heroes.length) {
         saved.records = heroes.map((_, i) => saved.records?.[i] || { plays: 0, wins: 0, best: 0, time: 0 });
       }
@@ -50,23 +56,24 @@
         saved.bondExp = heroes.map((_, i) => Number(saved.bondExp?.[i]) || 0);
       }
       if (!saved.bonds || typeof saved.bonds !== 'object') saved.bonds = {};
-      for (const key of ['endings','rescued','chapterCasts']) {
-        if (!saved[key] || typeof saved[key] !== 'object' || Array.isArray(saved[key])) saved[key] = {};
-      }
       const validHero = id => Number.isInteger(id) && !!heroes[id];
-      // The cast, the promise and the bird count belong to each chapter of the run it came from.
-      for (const casts of [saved.chapterCasts, saved.endings]) {
-        for (const [key, cast] of Object.entries(casts)) {
-          if (!validHero(cast?.hero) || (cast.partner != null && !validHero(cast.partner))) delete casts[key];
-          else if (!Array.isArray(cast.team)) cast.team = [cast.hero];
+      if (!isRecord(saved.routes)) saved.routes = {};
+      for (const [id, route] of Object.entries(saved.routes)) {
+        if (!validHero(Number(id)) || !isRecord(route)) { delete saved.routes[id]; continue; }
+        for (const key of ['chapters', 'met', 'endings']) if (!isRecord(route[key])) route[key] = {};
+        route.songs = Math.max(0, Math.min(3, Number(route.songs) || 0));
+        for (const casts of [route.chapters, route.endings]) {
+          for (const [key, cast] of Object.entries(casts)) {
+            if (!isRecord(cast) || (cast.partner != null && !validHero(cast.partner))) delete casts[key];
+            else cast.team = Array.isArray(cast.team) ? cast.team.filter(validHero) : [];
+          }
         }
+        for (const b of Object.keys(route.met)) if (!validHero(Number(b)) || b === id) delete route.met[b];
       }
-      for (const [id, hero] of Object.entries(saved.rescued)) {
-        if (!validHero(Number(id)) || !validHero(hero) || hero === Number(id)) delete saved.rescued[id];
-      }
+      saved.finale = Math.max(0, Math.min(StoryData.FINALE.chapters.length, Number(saved.finale) || 0));
       if (!Array.isArray(saved.unlockedHeroes)) {
         const set = new Set([0]);
-        for (const id of Object.keys(saved.rescued)) if (validHero(Number(id))) set.add(Number(id));
+        for (const id of Object.keys(oldRescues || {})) if (validHero(Number(id))) set.add(Number(id));
         saved.records.forEach((r, i) => { if (r?.plays > 0) set.add(i); });
         saved.bondExp.forEach((e, i) => { if (e > 0) set.add(i); });
         saved.unlockedHeroes = [...set].sort((a, b) => a - b);
@@ -76,9 +83,7 @@
         saved.unlockedHeroes = [...set].sort((a, b) => a - b);
       }
       if (!saved.unlockedHeroes.includes(saved.lead)) saved.lead = 0;
-      if (!saved.readEpisodes || typeof saved.readEpisodes !== 'object') saved.readEpisodes = {};
-      if (!saved.unlockedChapters || typeof saved.unlockedChapters !== 'object') saved.unlockedChapters = { prologue: true };
-      saved.unlockedChapters.prologue = true;
+      if (!isRecord(saved.readEpisodes)) saved.readEpisodes = {};
       if (raw.runs == null && Array.isArray(raw.pair)) {
         // Previous runs were counted against two starters. Retain their progress but
         // compare times on the new nine-bell course separately.
@@ -94,12 +99,21 @@
 
   let screen = 'title', modal = '', battle, returnFocus, prev = performance.now();
   let demoLv = 1, previewHero = saved.lead, galleryHero = 0, galleryTab = 'heroes', galleryOrigin = 'title';
-  let noticeUntil = 0, rescueUntil = 0, chatterUntil = 0;
+  let noticeUntil = 0, rescueUntil = 0, chatterUntil = 0, answer = null;
   let stick = null, lastHit = -1, lastPaint = 0, slowUntil = 0;
   let lastSquadKey = '', lastObjectiveKey = '', lastRelicKey = '', lastFormKey = '';
-  let runPerk = null, decision = null, rescuePromise = null;
+  let runPerk = null, decision = null, newDelivery = false;
   let newUnlocks = [];
   const isUnlocked = id => saved.unlockedHeroes.includes(id);
+
+  // 主人公ごとの、読んだところ。
+  function routeOf(id) {
+    return saved.routes[id] ||= { chapters: {}, met: {}, endings: {}, songs: 0 };
+  }
+  const isCleared = id => Object.keys(saved.routes[id]?.endings || {}).length > 0;
+  const deliveries = () => heroes.filter(h => isCleared(h.id)).length;
+  const finaleOpen = () => deliveries() === heroes.length;
+  const nextReader = () => heroes.find(h => isUnlocked(h.id) && !isCleared(h.id));
   function unlockHero(id) {
     if (!heroes[id] || isUnlocked(id)) return false;
     saved.unlockedHeroes.push(id);
@@ -137,6 +151,7 @@
   const demoCanvas = $('#showcase');
   const demoButtons = [...document.querySelectorAll('#kit [data-action=demo]')];
   const castButtons = [...document.querySelectorAll('#cast .hero')];
+  const modeButtons = [...document.querySelectorAll('.mode button')];
   const formButtons = [...document.querySelectorAll('#formations button')];
   const galTabs = [...document.querySelectorAll('.gal-tabs button')];
 
@@ -158,16 +173,17 @@
     memberCard.classList.toggle('locked', !unlocked);
     memberCard.innerHTML = `
       <img src="${heroPic(hero.id)}" alt="${hero.name}">
-      ${unlocked ? `<span class="rank-pill">絆 Lv.${rank}</span>` : '<span class="lock-seal"><b>未解放</b><small>戦場で救出して解放</small></span>'}
+      ${unlocked ? `<span class="rank-pill">絆 Lv.${rank}</span>` : '<span class="lock-seal"><b>未解放</b><small>助けると、選べるようになる</small></span>'}
       <span class="identity">
         <span class="weapon">${hero.title}</span>
         <strong>${hero.name}</strong>
-        <small>${unlocked ? p.tagline : '古城領の戦場で鎖を断ち切ると主人公として選べる'}</small>
+        <small>${unlocked ? p.tagline : '鎖につかまっている'}</small>
       </span>`;
     castButtons.forEach((btn, i) => {
       const open = isUnlocked(i);
       const selected = previewHero === i;
       btn.classList.toggle('locked', !open);
+      btn.classList.toggle('read', isCleared(i));
       btn.dataset.slot = selected ? '0' : '';
       btn.setAttribute('aria-pressed', String(selected));
       btn.querySelector('.role').textContent = !open ? '未解放' : saved.lead === i ? '主人公' : '';
@@ -186,13 +202,15 @@
       <div>${icon('heart')} HP ${hero.hp + 20 + (rank - 1) * 3}<span>${hero.leaderName}</span></div>
       <p>${hero.leaderDesc}</p>` : `
       <strong>${icon(hero.weapon)}<span>${hero.skill}</span><em class="attack-tag">${hero.attackTag}</em></strong>
-      <p>現在は紅月の鎖に囚われています。解放済みの主人公で出撃し、地図（M）で${hero.name}を選んで救出すると解放されます。</p>
-      <div>${icon('heart')} 解放条件<span>戦場で救出</span></div>
-      <p>救出すると主人公選択・試し撃ち・個別物語がすべて解放されます。</p>`;
-    $('.departure-note').innerHTML = `<b>解放済み ${saved.unlockedHeroes.length} / ${heroes.length}人</b>　1人で出撃し、戦場で救出した仲間が主人公として解放されます。`;
+      <p>いまは鎖につかまっています。ほかの主人公で出かけて、地図（M）で${hero.name}を選び、助けにいきましょう。</p>
+      <div>${icon('heart')} 選べるようになるには<span>戦いの中で助ける</span></div>
+      <p>助けると、${hero.name}を主人公にした物語も読めます。</p>`;
+    $('.departure-note').innerHTML = `<b>『${p.title}』${isCleared(hero.id) ? '<i>読了</i>' : ''}</b><span>${p.blurb}</span>`;
+    $('.estimate').textContent = `選べる主人公　${saved.unlockedHeroes.length} / ${heroes.length}人　　／　　戦い 10〜15分＋物語`;
+    for (const btn of modeButtons) btn.setAttribute('aria-pressed', String((btn.dataset.id === '1') === saved.easy));
     const startBtn = $('#heroes [data-action=start]');
     startBtn.disabled = !unlocked;
-    startBtn.innerHTML = unlocked ? `${icon('swords')}出撃する` : '戦場で救出して解放';
+    startBtn.innerHTML = unlocked ? `${icon('swords')}出かける` : '助けると、選べます';
     if (unlocked) Renderer.showcase(demoCanvas, hero.id, demoLv, performance.now(), saved.calm);
   }
 
@@ -206,8 +224,12 @@
     renderFormation();
   }
 
-  function storyCast(chapterId) {
-    return saved.chapterCasts[chapterId] || {hero:saved.lead, partner:null, team:[saved.lead], songs:0};
+  // 難しさは、いつ変えてもいい。戦いの途中なら、その場で効く。
+  function setEasy(on) {
+    saved.easy = on;
+    if (battle) battle.easy = on;
+    if (screen === 'heroes') renderFormation();
+    save();
   }
 
   // --- Heroine Gallery & Story Archive ---
@@ -232,8 +254,8 @@
         <div class="gal-hero-view" style="--tint:${h.color}">
           <div class="gal-portrait${unlocked ? '' : ' locked'}">
             <img src="${heroPic(h.id)}" alt="${h.name}">
-            ${unlocked ? '' : '<span class="lock-seal"><b>未解放</b><small>戦場で救出して解放</small></span>'}
-            <div class="gal-quote"><strong>${h.name}</strong><span>${h.title}</span><p>${unlocked ? p.tagline : '古城領の戦場で救出すると解放'}</p></div>
+            ${unlocked ? '' : '<span class="lock-seal"><b>未解放</b><small>助けると、くわしく読める</small></span>'}
+            <div class="gal-quote"><strong>${h.name}</strong><span>${h.title}</span><p>${unlocked ? p.tagline : '鎖につかまっている'}</p></div>
           </div>
           <div class="gal-detail">
             <div class="gal-strip">${heroes.map((x, idx) => `
@@ -248,50 +270,31 @@
               <div class="gal-meta-grid">
                 <div><b>好きなもの</b>${p.likes}</div>
                 <div><b>苦手なもの</b>${p.dislikes}</div>
-                <div><b>固有武器 → 覚醒</b>${h.skill} → ${h.evolvedName}</div>
-                <div><b>リーダー特性</b>【${h.leaderName}】${h.leaderDesc}</div>
-              </div>` : `<div class="gal-tags"><span>解放済み ${saved.unlockedHeroes.length} / ${heroes.length}人</span><span>攻撃タイプ：${h.attackTag}</span></div>
-              <p class="gal-bio">${h.name}は紅月の鎖に囚われています。古城領の戦場で救出すると、主人公として選べるようになり、詳細なプロフィールと個別絆物語が解放されます。</p>`}
+                <div><b>武器 → 覚醒</b>${h.skill} → ${h.evolvedName}</div>
+                <div><b>先頭に立つと</b>【${h.leaderName}】${h.leaderDesc}</div>
+              </div>` : `<div class="gal-tags"><span>解放済み ${saved.unlockedHeroes.length} / ${heroes.length}人</span><span>攻撃：${h.attackTag}</span></div>
+              <p class="gal-bio">${h.name}は、まだ鎖につかまっています。戦いの中で助けると、主人公に選べるようになり、紹介と絆物語も読めます。</p>`}
             </div>
             <div class="gal-bond-box">
               <div class="gal-bond-head">
-                <strong>${icon('heart')}${unlocked ? `絆ランク Lv.${rank} / 5` : '未解放ヒロイン'}</strong>
-                <span>${!unlocked ? 'まずは戦場で救出しよう' : rank > 1 ? `永続ボーナス：HP +${hpBonus} ／ 攻撃力 +${powBonus}%` : '一緒に出撃・救出・閲覧で絆ランクUP！'}</span>
+                <strong>${icon('heart')}${unlocked ? `絆ランク Lv.${rank} / 5` : '未解放'}</strong>
+                <span>${!unlocked ? 'まずは、助けにいこう' : rank > 1 ? `ずっとつづく力：HP +${hpBonus} ／ 攻撃力 +${powBonus}%` : 'いっしょに戦う・話を読むと、絆が深まる'}</span>
               </div>
               <div class="gal-bond-bar"><i style="transform:scaleX(${unlocked ? ratio : 0})"></i></div>
               <div class="gal-episodes">${eps.map((ep, idx) => {
-                const open = unlocked && rank >= ep.rank;
+                const story = !ep.after || isCleared(h.id), open = unlocked && rank >= ep.rank && story;
                 const read = !!saved.readEpisodes[`bond-${h.id}-${ep.ep}`];
                 return `<button class="gal-ep${open ? '' : ' locked'}" data-action="play-bond" data-hero="${h.id}" data-ep="${idx}" ${open ? '' : 'disabled'}>
                   <span class="ep-num">第${ep.ep}話</span>
-                  <div class="ep-info"><strong>${unlocked ? ep.title : '？？？'}</strong><small>${!unlocked ? '戦場で救出して解放' : open ? ep.setting : `絆ランク Lv.${ep.rank} で解放`}</small></div>
-                  <span class="ep-state">${!open ? '未解放' : read ? '既読' : 'NEW'}</span>
+                  <div class="ep-info"><strong>${open ? ep.title : '？？？'}</strong><small>${!unlocked ? '助けると読める' : open ? ep.setting : !story ? `${h.name}の物語を、最後まで読むと読める` : `絆ランク Lv.${ep.rank} で読める`}</small></div>
+                  <span class="ep-state">${!open ? 'まだ' : read ? '既読' : 'NEW'}</span>
                 </button>`;
               }).join('')}</div>
             </div>
           </div>
         </div>`;
     } else if (galleryTab === 'story') {
-      const endings = Object.entries(StoryData.ENDINGS).map(([key,name]) => {
-        const active = !!saved.endings[key];
-        const desc = key === 'duet' ? '青い小鳥を3回追い切って夜王と対峙する' : '夜王との選択で変化';
-        return `<button class="ending-entry" data-action="ending" data-ending="${key}" ${active ? '' : 'disabled'}>
-          <span>${active ? name : '未読の結末'}</span><small>${active ? heroes[saved.endings[key].hero].name + 'の結末を再生' : desc}</small></button>`;
-      }).join('');
-      body.innerHTML = `
-        <p class="gal-note">章ごとに最後に訪れたときの主人公と読み返せます　／　結末 <b>${Object.keys(saved.endings).length} / 3</b></p>
-        <div class="gal-chapters">
-        <div class="ending-entries">${endings}</div>
-        ${StoryData.MAIN_CHAPTERS.map(ch => {
-          const {hero:a, partner:b} = storyCast(ch.id);
-          const castName = heroes[a].name + (b == null ? '' : '・' + heroes[b].name);
-          const open = !!saved.unlockedChapters[ch.id] && (ch.id !== 'rescue' || b != null);
-          return `<button class="gal-chapter${open ? '' : ' locked'}" data-action="play-main" data-chapter="${ch.id}" ${open ? '' : 'disabled'}>
-            <span class="ch-num">${ch.num}</span>
-            <div class="ch-info"><strong>${ch.title}</strong><p>${open ? castName + '　' + ch.desc : '探索を進めて解放されます'}</p></div>
-            <span class="ep-state">${open ? '再生 ▶' : '未解放'}</span>
-          </button>`;
-        }).join('')}</div>`;
+      body.innerHTML = Archive.story(galleryHero, { isUnlocked, isCleared, routeOf, finale: saved.finale });
     } else {
       const pairList = [];
       for (let a = 0; a < heroes.length; a++) {
@@ -302,16 +305,16 @@
       }
       const unlockedCount = pairList.filter(x => x.open).length;
       body.innerHTML = `
-        <p class="gal-note">解放済みペア掛け合い：<b>${unlockedCount} / 36</b>（主人公と最初に救った相棒で夜王を倒すと解放）</p>
+        <p class="gal-note">ふたりの掛け合い　<b>${unlockedCount} / 36</b><br>主人公と、その夜いちばんに助けた相棒で朝をむかえると、読めるようになります</p>
         <div class="gal-pairs">${pairList.map(({ a, b, bond, open }) => `
           <div class="gal-pair${open ? ' open' : ''}">
             <div class="gp-head">
               <div class="gp-faces"><img src="${avatar(a)}" alt="${heroes[a].name}"><img src="${avatar(b)}" alt="${heroes[b].name}"></div>
-              <div><strong>${bond.name}</strong><small>${heroes[a].name} × ${heroes[b].name}</small></div>
+              <div><strong>${open ? bond.name : '？？？'}</strong><small>${heroes[a].name} × ${heroes[b].name}</small></div>
             </div>
             ${open ? `<div class="gp-lines">${bond.lines.map(l =>
               `<p><b style="color:${heroes[l.id].color}">${heroes[l.id].name}</b>「${l.text}」</p>`
-            ).join('')}</div>` : `<p class="gp-locked">${heroes[a].name}と${heroes[b].name}のペアでクリアして解放</p>`}
+            ).join('')}</div>` : `<p class="gp-locked">${heroes[a].name}と${heroes[b].name}で、朝をむかえると読める</p>`}
           </div>`).join('')}</div>`;
     }
   }
@@ -324,38 +327,48 @@
     renderGallery();
   }
 
-  function playBondEpisode(heroId, epIndex) {
-    const scene = StoryData.buildBondScene(heroId, epIndex);
+  // 図鑑からの読み返し。つづけて読むときは、「とじる」を押すまで次の章へ進む。
+  function readScenes(scenes, onRead) {
+    const list = scenes.filter(Boolean), scene = list.shift();
     if (!scene) return;
     Sounds.setMode('pause');
     VN.play(scene, {
-      calm: saved.calm,
-      onFinish() {
-        if (!saved.readEpisodes[scene.id]) {
-          saved.readEpisodes[scene.id] = true;
-          addBondExp(heroId, 15);
-        }
+      calm: saved.calm, replay: true,
+      onFinish(result) {
+        onRead?.(scene);
         save();
-        Sounds.setMode('menu');
+        if (!result.closed && list.length) { readScenes(list, onRead); return; }
+        Sounds.setMode(screen === 'battle' ? 'end' : 'menu');
         if (screen === 'gallery') renderGallery();
       }
     });
   }
 
-  function playMainChapter(chapterId, cast = storyCast(chapterId)) {
-    const {hero:a, partner:b, team, songs, decision:ending, promise, perk} = cast;
-    let scene = null;
-    if (chapterId === 'prologue') scene = StoryData.buildPrologue(a);
-    else if (chapterId === 'rescue' && b != null) scene = StoryData.buildRescue(a, b, true);
-    else if (chapterId === 'altar1') scene = StoryData.buildAltarStory(1, a, b, songs, promise);
-    else if (chapterId === 'altar2') scene = StoryData.buildAltarStory(2, a, b, songs, promise);
-    else if (chapterId === 'boss') scene = StoryData.buildBossScene(a, b, team, songs, promise);
-    else if (chapterId === 'epilogue') scene = StoryData.buildEpilogue(a, b, team, songs, ending, promise, perk);
-    if (!scene) return;
-    Sounds.setMode('pause');
-    VN.play(scene, {
-      calm: saved.calm,
-      onFinish() { Sounds.setMode('menu'); }
+  function playBondEpisode(heroId, epIndex) {
+    readScenes([StoryData.buildBondScene(heroId, epIndex)], scene => {
+      if (saved.readEpisodes[scene.id]) return;
+      saved.readEpisodes[scene.id] = true;
+      addBondExp(heroId, 15);
+    });
+  }
+
+  function chapterScene(a, id, cast = routeOf(a).chapters[id]) {
+    if (!cast) return null;
+    const { partner, team, songs, decision: ending } = cast;
+    switch (id) {
+      case 'prologue': return StoryData.buildPrologue(a);
+      case 'rescue': return StoryData.buildRescue(a, partner, true);
+      case 'altar1': return StoryData.buildAltarStory(1, a, partner);
+      case 'altar2': return StoryData.buildAltarStory(2, a, partner);
+      case 'boss': return StoryData.buildBossScene(a, partner, team, songs);
+      default: return StoryData.buildEpilogue(a, partner, team, ending);
+    }
+  }
+
+  function playFinale(n, all) {
+    const scenes = StoryData.FINALE.chapters.map((_, i) => StoryData.buildFinale(i)).slice(n, all ? undefined : n + 1);
+    readScenes(scenes, scene => {
+      saved.finale = Math.max(saved.finale, Number(scene.id.split('-')[1]) + 1);
     });
   }
 
@@ -382,6 +395,7 @@
       panel.querySelector('[name=mute]').checked = saved.mute = false;
     } else if (el.type === 'checkbox') saved[el.name] = el.checked;
     else if (el.name === 'fxLevel') saved.fxLevel = Number(el.value);
+    else if (el.name === 'easy') setEasy(el.value === '1');
     refreshAudio();
     save();
   });
@@ -390,44 +404,49 @@
   function options() {
     const slider = (key, name) => `<label class="row">${name}<input name="${key}" type="range" min="0" max="100" value="${saved[key]}"><output>${saved[key]}%</output></label>`;
     const check = (key, name) => `<label class="row">${name}<input name="${key}" type="checkbox" ${saved[key] ? 'checked' : ''}></label>`;
-    dialog('options', '設定', 'Settings', slider('music', 'BGM 音量') + slider('effects', '効果音量') +
+    const select = (key, name, labels) => `<label class="row">${name}<select name="${key}">${labels.map((n, i) =>
+      `<option value="${i}" ${Number(saved[key]) === i ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+    dialog('options', '設定', 'Settings', select('easy', '難しさ', ['ふつう', 'やさしい']) +
+      '<p class="row-note">「やさしい」は、受けるダメージが半分。<span>倒れても、立ち上がれます。</span><span>戦いの途中でも、変えられます。</span></p>' +
+      slider('music', 'BGM 音量') + slider('effects', '効果音量') +
       check('mute', 'ミュート') + check('numbers', 'ダメージ数値を表示') +
-      `<label class="row">仲間の攻撃演出<select name="fxLevel">${['控えめ','標準','くっきり'].map((n,i)=>`<option value="${i}" ${saved.fxLevel===i?'selected':''}>${n}</option>`).join('')}</select></label>` +
-      check('storyEvents', '道中・救出・夜王戦の会話を再生') +
-      check('autoBurst', '連携奥義を自動で発動する') + check('calm', '画面の揺れと演出を抑える'));
+      select('fxLevel', '仲間の攻撃演出', ['控えめ', '標準', 'くっきり']) +
+      check('storyEvents', '戦いのあいだに、物語の会話を流す') +
+      check('autoBurst', '連携奥義を自動で発動する') + check('calm', '画面のゆれと演出をひかえめにする'));
   }
 
   function help() {
-    dialog('help', '九つの鐘と夜明け', 'How to play', `<div class="how">
-      ${icon('dash')}<p><b>矢印 / WASD / ドラッグ</b>で移動。攻撃は自動。赤い予告を避け、<b>Space</b>でダッシュ。奥義は<b>F</b>で敵弾を消す。</p>
-      ${icon('heart')}<p><b>地図（M）</b>で助けたい仲間を選び、緑の円内で鎖を3本切る。救出した仲間はパーティに加わり、<b>次から主人公として解放</b>される。</p>
-      ${icon('thread')}<p>鐘は毎分鳴る。<b>1・4・7分</b>で救出枠が増え、最大5人。<b>2・5・8分</b>に現れる青い小鳥を3回追うと宝箱と記憶を得る。</p>
-      ${icon('altar')}<p><b>3・6・9分</b>に来る鐘守を倒し、鍵で祭壇を1基ずつ解放。3基目で夜王ノクティスと対決。結界は光の糸かダッシュで切る。</p>
-      ${icon('spread')}<p><b>Q 並走</b>は左右に並んで前線を張り防御アップ、<b>E 展開</b>は祭壇・結界を囲む。<b>R 突撃</b>は前方にV字展開して連射。<b>Tab / 1〜5</b>で先頭交代。</p>
-    </div><p class="hint">Esc・P で一時停止　／　カード・選択肢は 1〜3 でも決定</p>`);
+    dialog('help', '朝までの遊び方', 'How to play', `<div class="how">
+      ${icon('dash')}<p><b>矢印 / WASD / ドラッグ</b>で移動。攻撃は自動。赤い円が出たら逃げて、<b>Space</b>でダッシュ。<b>F</b>の奥義は、敵の弾も消せる。</p>
+      ${icon('heart')}<p><b>地図（M）</b>で助けたい人を選び、緑の円の中で鎖を3本切る。助けた人はいっしょに戦ってくれて、<b>つぎから主人公に選べる</b>。</p>
+      ${icon('thread')}<p>1分たつと、町の時計が1時間すすむ。<b>1・4・7分</b>に仲間の枠がふえて、最大5人。<b>2・5・8分</b>に来る青い小鳥に3回追いつくと、宝箱と、小鳥に残った声が聞ける。</p>
+      ${icon('altar')}<p><b>3・6・9分</b>に来る鍵番を倒して、鍵をもらう。錠前は、<b>仲間とふたり</b>なら開けられる。三つ開けると、王さまが待っている。結界は、光の糸かダッシュで切れる。</p>
+      ${icon('spread')}<p><b>Q 並走</b>は横にならんで守りが固い。<b>E 展開</b>は錠前や結界を囲む。<b>R 突撃</b>は速く、攻撃も速い。<b>Tab / 1〜5</b>で先頭を交代。</p>
+      ${icon('book')}<p>物語は、<b>主人公ごとにちがう</b>。最後に王さまへかける言葉で、結末は三つ。読んだ話は「物語・図鑑」で、いつでも読み返せる。</p>
+    </div><p class="hint">Esc・P で一時停止<br>カードと選択肢は 1〜3 のキーでも選べる<br><span>むずかしいときは、設定で「やさしい」に。</span><span>倒れても、立ち上がれる</span></p>`);
   }
 
   function records() {
-    const bondCount = Object.keys(saved.bonds).length;
     const epRead = Object.keys(saved.readEpisodes).length;
     dialog('records', '戦績', 'Battle Records', `<div class="metrics">
-      <div>主人公解放<b>${saved.unlockedHeroes.length} / 9</b></div>
-      <div>出撃回数<b>${saved.runs}</b></div>
-      <div>クリア回数<b>${saved.clears}</b></div>
+      <div>主人公<b>${saved.unlockedHeroes.length} / 9</b></div>
+      <div>出かけた<b>${saved.runs}</b></div>
+      <div>朝が来た<b>${saved.clears}</b></div>
+      <div>物語<b>${deliveries()} / 9</b></div>
       <div>絆物語<b>${epRead} / 27</b></div>
     </div><div class="record-list">${saved.records.map((r, i) => `<div class="record">
       <img src="${avatar(i)}" alt="">
       <span class="record-name" style="--tint:${heroes[i].color}">${heroes[i].name}<small class="rec-lv">${isUnlocked(i) ? `絆Lv.${bondRankOf(saved.bondExp[i])}` : '未解放'}</small></span>
-      <div>${!isUnlocked(i) ? '戦場で救出して解放' : r.plays ? `最多撃破 ${r.best} 体<br>${r.time ? `最速クリア ${time(r.time)}` : r.wins ? '旧版クリア済' : '未クリア'}` : '記録なし'}</div>
+      <div>${!isUnlocked(i) ? 'まだ助けていない' : r.plays ? `いちばん多く倒した数 ${r.best}<br>${r.time ? `いちばん早い朝 ${time(r.time)}` : r.wins ? '朝をむかえた（前の版）' : 'まだ朝をむかえていない'}` : '記録なし'}</div>
     </div>`).join('')}</div>`);
   }
 
   function metrics() {
     return `<div class="metrics">
-      <div>${battle.state === 'won' ? 'クリア時間' : '探索時間'}<b>${time(battle.time)}</b></div>
-      <div>撃破数<b>${battle.kills}</b></div>
+      <div>${battle.state === 'won' ? '朝までの時間' : 'かかった時間'}<b>${time(battle.time)}</b></div>
+      <div>倒した数<b>${battle.kills}</b></div>
       <div>最大コンボ<b>${battle.maxCombo}</b></div>
-      <div>パーティ<b>${battle.squad.length}人</b></div>
+      <div>いっしょの人数<b>${battle.squad.length}人</b></div>
     </div>`;
   }
 
@@ -454,7 +473,7 @@
         <small>${h.description}</small><span><i style="width:${share}%"></i></span></div>
         <strong>${share}%<small>${m.kills} 体</small></strong>
       </div>`;
-    }).join('')}<p>与ダメージの割合　／　光の糸・奥義・聖遺物など ${Math.round(battle.teamDamage / total * 100)}%</p></div>`;
+    }).join('')}<p>与えたダメージの割合　／　光の糸・奥義・宝物など ${Math.round(battle.teamDamage / total * 100)}%</p></div>`;
   }
 
   function openMap() {
@@ -465,11 +484,11 @@
     const b = battle;
     const rescues = b.squad.length < 5 && !b.boss ? b.rescues.filter(r => !r.done) : [];
     const tracked = rescues.find(r => r.heroId === b.trackId);
-    const hint = b.boss ? '夜王の結界は糸かダッシュで切れる' : b.squad.length >= 5 ? '仲間は5人。残る鎖も夜明けに切れる' :
-      b.canRescue ? '助けたい仲間を選ぶと、矢印で案内します' : `次の救出枠は ${[1,4,7].find(i => i > b.bell)} 分。先に行き先を選べます`;
+    const hint = b.boss ? '王さまの結界は、光の糸かダッシュで切れる' : b.squad.length >= 5 ? '仲間は5人。のこりの人の鎖も、朝になればほどける' :
+      b.canRescue ? '助けたい人を選ぶと、矢印で案内します' : `仲間の枠は、つぎは ${[1,4,7].find(i => i > b.bell)} 分にふえる。先に行き先を選んでおけます`;
     const map = `<p class="map-hint">${hint}</p><div class="world-map">
       ${Battle.ZONES.map(z=>`<span class="map-zone" style="${pos(z)};--tint:${z.accent}">${z.name}</span>`).join('')}
-      ${b.shrines.filter(s=>!s.used).map(s=>pin(s,'shrine','契約の石碑','†')).join('')}
+      ${b.shrines.filter(s=>!s.used).map(s=>pin(s,'shrine','ほこら','†')).join('')}
       ${b.altars.map(a=>pin(a, 'altar' + (a.done?' done':''),a.reward, a.done ? '✓' : '◆')).join('')}
       ${b.chests.map(c=>pin(c,'treasure','宝箱','▣')).join('')}
       ${b.escort?pin(b.escort,'bird','青い小鳥','✦'):''}
@@ -477,20 +496,20 @@
       ${b.boss?pin(b.boss,'king','ノクティス','♛'):''}
       ${rescues.map(r=>{
         const h = heroes[r.heroId], locked = !isUnlocked(h.id);
-        return `<button class="pin ally${locked ? ' new-unlock' : ''}" aria-pressed="${tracked === r}" data-action="track" data-id="${h.id}" style="${pos(r)};--tint:${h.color}" title="${h.name}・${h.skill}${locked ? '（救出で主人公解放）' : ''}"><img src="${avatar(h.id)}" alt="">${locked ? '<em>未解放</em>' : ''}<b>${h.name}</b></button>`;
+        return `<button class="pin ally${locked ? ' new-unlock' : ''}" aria-pressed="${tracked === r}" data-action="track" data-id="${h.id}" style="${pos(r)};--tint:${h.color}" title="${h.name}・${h.skill}${locked ? '（助けると、主人公に選べる）' : ''}"><img src="${avatar(h.id)}" alt="">${locked ? '<em>未解放</em>' : ''}<b>${h.name}</b></button>`;
       }).join('')}
       ${pin(b.player,'me','現在地','▲')}
-    </div><p class="map-legend"><span>▲ 現在地</span><span>◆ 祭壇 ${b.altarsCleared}/3</span><span>† 契約</span><span>▣ 宝箱</span></p>
-    <div class="map-brief">${tracked ? `${heroes[tracked.heroId].name}へ案内中　／　${heroes[tracked.heroId].skill}（${heroes[tracked.heroId].attackTag}）${!isUnlocked(tracked.heroId) ? '　★救出で主人公解放' : ''}` : `救出 ${b.squad.length-1}/4　　鍵 ${b.keys}　　小鳥の記憶 ${b.songs}/3`}</div>
-    <div class="actions"><div class="pair">${button('untrack','thread','自動案内','')}${button('resume','play','探索へ戻る','')}</div></div>`;
-    dialog('map','古城領地図','Field Map',map);
+    </div><p class="map-legend"><span>▲ 現在地</span><span>◆ 錠前 ${b.altarsCleared}/3</span><span>† ほこら</span><span>▣ 宝箱</span></p>
+    <div class="map-brief">${tracked ? `${heroes[tracked.heroId].name}へ案内中　／　${heroes[tracked.heroId].skill}（${heroes[tracked.heroId].attackTag}）${!isUnlocked(tracked.heroId) ? '　★助けると、主人公に選べる' : ''}` : `助けた人 ${b.squad.length-1}/4　　鍵 ${b.keys}　　小鳥の声 ${b.songs}/3`}</div>
+    <div class="actions"><div class="pair">${button('untrack','thread','自動案内','')}${button('resume','play','町へもどる','')}</div></div>`;
+    dialog('map','町の地図','Town Map',map);
   }
 
   function pause() {
     if (battle.state !== 'playing') return;
     dialog('pause', '一時停止', 'Pause', metrics() + performanceList() + buildRelicsHtml() + `<div class="actions">
-      ${button('resume', 'play', '探索を再開', 'primary')}
-      ${button('map', 'altar', '地図と救出先を確認')}
+      ${button('resume', 'play', 'つづける', 'primary')}
+      ${button('map', 'altar', '地図をひらく')}
       <div class="pair">${button('options', 'gear', '設定', '')}${button('help', 'book', '遊び方', '')}</div>
       ${button('retry', 'retry', 'やり直す')}
       <div class="pair">${button('heroes', 'swords', '主人公選択', '')}${button('title', 'home', 'タイトルへ', '')}</div></div>`);
@@ -506,24 +525,43 @@
         <p>${c.description}</p>
         <kbd>${i + 1}</kbd>
       </button>`).join('');
-    dialog('choice', isChest ? '聖遺物宝箱' : 'レベルアップ', isChest ? 'Relic Chest' : `Level ${battle.level}`,
-      `<p class="summary">${isChest ? '秘宝の力をひとつ選択' : 'パーティ強化カードをひとつ選択'}</p><div id="choices">${cards}</div>`);
+    dialog('choice', isChest ? '宝箱' : 'レベルアップ', isChest ? 'Treasure' : `Level ${battle.level}`,
+      `<p class="summary">${isChest ? 'ひとつ選んで、もっていこう' : '強くするものを、ひとつ選ぼう'}</p><div id="choices">${cards}</div>`);
   }
 
   function openShrineModal() {
     const cards = Battle.SHRINE_PACTS.map((p, i) => `
       <button class="choice pact" data-action="shrine" data-id="${i}" style="--tint:${p.color}">
         ${icon(p.icon)}
-        <span class="card-badge">契約</span>
+        <span class="card-badge">ほこら</span>
         <strong>${p.name}</strong>
         <p class="pact-up">${p.up}</p>
         <p class="pact-down">${p.down}</p>
         <kbd>${i + 1}</kbd>
       </button>`).join('');
-    dialog('shrine', '運命の契約石碑', 'Contract Shrine',
-      `<p class="summary">代償と引き換えに強大な力を得るか、安全に祝福を受けよう</p>
+    dialog('shrine', '道ばたのほこら', 'Wayside Shrine',
+      `<p class="summary">お願いごとは、ひとつだけ</p>
       <div id="choices">${cards}</div>
-      <div class="actions">${button('skip-shrine', 'close', '契約せず立ち去る')}</div>`);
+      <div class="actions">${button('skip-shrine', 'close', 'なにも頼まない')}</div>`);
+  }
+
+  // 読みおえた物語と、つぎに読める物語。
+  function storyNote() {
+    const count = deliveries(), visit = StoryData.VISITS.find(v => v.hero === battle.heroId);
+    const got = newDelivery
+      ? `<p><span>${heroes[battle.heroId].name}の物語</span><span>『${StoryData.PROFILES[battle.heroId].title}』を、</span><span>読みおえました。</span></p>
+        <p class="delivery"><span>リタからの預けもの<b>「${visit.gift}」</b>が、</span><span>王さまにとどいた</span><i>${count} / 9</i></p>` : '';
+    if (finaleOpen()) {
+      return `<div class="story-note">${got}<p>九つの預けものが、ぜんぶとどきました。</p>
+        ${button('play-finale-all', 'book', `最終章『${StoryData.FINALE.title}』を読む`)}</div>`;
+    }
+    const next = nextReader();
+    if (next) {
+      return `<div class="story-note">${got}<button class="next-story" data-action="next-hero" data-id="${next.id}" style="--tint:${next.color}">
+        <img src="${avatar(next.id)}" alt=""><span><small>つぎは、${next.name}の物語</small><strong>『${StoryData.PROFILES[next.id].title}』</strong></span></button></div>`;
+    }
+    const waiting = heroes.filter(h => !isUnlocked(h.id)).map(h => h.name);
+    return got || waiting.length ? `<div class="story-note">${got}${waiting.length ? `<p>まだ助けていない人：${waiting.join('・')}<br>地図で選んで助けると、その人の物語が読めます。</p>` : ''}</div>` : '';
   }
 
   function showEndDialog(rankUps) {
@@ -533,23 +571,27 @@
       `<img class="result-art" src="${spritePic(m.heroId)}" alt="${heroes[m.heroId].name}">`
     ).join('');
     const unlockNote = newUnlocks.length
-      ? `<p class="unlock-note">${icon('swords')}主人公解放：${newUnlocks.map(id => heroes[id].name).join('・')} が次回の出撃から選べます！</p>`
+      ? `<p class="unlock-note">${icon('swords')}${newUnlocks.map(id => heroes[id].name).join('・')}を、主人公に選べるようになりました！</p>`
       : '';
     const rankNote = rankUps.length
-      ? `<p class="rank-up-note">${icon('heart')}絆ランクUP：${rankUps.map(id => `${heroes[id].name}（Lv.${bondRankOf(saved.bondExp[id])}）`).join('・')}！ 物語・図鑑で新エピソード解放！</p>`
+      ? `<p class="rank-up-note">${icon('heart')}<span>絆が深まった：${rankUps.map(id => `<i>${heroes[id].name}（Lv.${bondRankOf(saved.bondExp[id])}）</i>`).join('・')}</span></p>`
       : '';
     const banter = win && bond ? `<div class="banter">
-      <div class="banter-title">${icon('thread')}連携奥義「${bond.name}」</div>
+      <div class="banter-title">${icon('thread')}${bond.name}</div>
       ${bond.lines.map(line => `<div class="line">
         <img src="${avatar(line.id)}" alt="">
         <div><b style="color:${heroes[line.id].color}">${heroes[line.id].name}</b><p>${line.text}</p></div>
       </div>`).join('')}
     </div>` : '';
-    dialog(battle.state, win ? '紅月の制覇' : '力尽きた…', win ? 'Victory' : 'Game Over',
+    const hint = battle.squad.length < 2 ? '鎖は1本ずつ切れる。赤い円が見えたら、緑の円の外へ逃げても大丈夫。'
+      : battle.boss ? '結界は、「展開」の光の糸か、ダッシュで切れる。奥義で、敵の弾を消そう。'
+      : 'HPがへったら、地図の「†」のほこらへ。「ひとやすみ」で、HPが40%もどる。';
+    dialog(battle.state, win ? '朝が、来ました' : '今夜は、ここまで', win ? 'Good Morning' : 'Good Night',
       `<div class="result-duo">${squadSprites}</div>
-      ${metrics()}${unlockNote}${rankNote}${!win ? `<p class="loss-note">${battle.squad.length < 2 ? '鎖は1本ずつ切れる。赤い予告を見たら円の外へ逃げても大丈夫。' : battle.boss ? '結界は展開の糸かダッシュで切れる。奥義で敵弾を一掃しよう。' : '傷が増えたら地図の「†」へ。白夜の祝福でHPを回復できる。'}</p>` : ''}
+      ${win ? storyNote() : ''}${metrics()}${unlockNote}${rankNote}${win ? '' : `<p class="loss-note">${hint}</p>`}
       ${banter}${performanceList()}${buildRelicsHtml()}<div class="actions">
-      ${button('retry', 'retry', 'もう一度', 'primary')}
+      ${button('retry', 'retry', 'もう一度、出かける', 'primary')}
+      ${win ? '' : button('retry-easy', 'heart', 'やさしくして、もう一度') + '<p class="easy-note">倒れても立ち上がれるので、物語を最後まで読めます</p>'}
       <div class="pair">${button('gallery', 'heart', '物語・図鑑', '')}${button('heroes', 'swords', '主人公選択', '')}</div>
       ${button('title', 'home', 'タイトルへ')}</div>`);
   }
@@ -569,9 +611,11 @@
       }
     }
     const bond = battle.partnerId == null ? null : Bonds.get(battle.heroId, battle.partnerId);
+    newDelivery = win && !isCleared(battle.heroId);
     if (win) {
+      decision ||= 'release';
       rememberChapter('epilogue');
-      saved.endings[decision || 'release'] = saved.chapterCasts.epilogue;
+      routeOf(battle.heroId).endings[decision] = runCast();
     }
     if (win && bond) {
       const prevBond = saved.bonds[bond.key];
@@ -590,9 +634,8 @@
     save();
 
     if (win && saved.storyEvents) {
-      const epScene = StoryData.buildEpilogue(battle.heroId, battle.partnerId, battle.squad.map(m => m.heroId), battle.songs, decision, rescuePromise, runPerk);
       clearMovement();
-      VN.play(epScene, {
+      VN.play(chapterScene(battle.heroId, 'epilogue'), {
         calm: saved.calm,
         onFinish() { showEndDialog(rankUps); }
       });
@@ -694,13 +737,14 @@
     hud.notice.classList.add('show');
   }
 
-  function showChatter(heroId, text, seconds = 4.2) {
-    const h = heroes[heroId];
+  const KING = { name: 'ノクティス', color: '#d3b4ff', face: 'assets/portrait-noctis.webp' };
+  function showChatter(who, text, seconds = 4.2) {
+    const h = who === 'boss' ? KING : heroes[who];
     if (!h || !text) return;
     if (battle.time < rescueUntil) return;
     hud.chatter.hidden = false;
     hud.chatter.style.setProperty('--tint', h.color);
-    hud.chatter.querySelector('img').src = avatar(heroId);
+    hud.chatter.querySelector('img').src = h.face ? assetPath(h.face) : avatar(who);
     hud.chatter.querySelector('b').textContent = h.name;
     hud.chatter.querySelector('b').style.color = h.color;
     hud.chatter.querySelector('p').textContent = text;
@@ -708,12 +752,19 @@
     hud.chatter.classList.add('show');
   }
 
+  // 王さまが問いかけ、すこし置いて、主人公が答える。
+  function exchange(question, who, reply) {
+    showChatter('boss', question, 3);
+    answer = { at: battle.time + 3, who, reply };
+  }
+
   function showRescueBanner(info, unlockedNow = false) {
     hud.chatter.classList.remove('show');
     hud.rescueBanner.hidden = false;
     hud.rescueBanner.style.setProperty('--tint', info.color);
     hud.rescueBanner.querySelector('img').src = avatar(info.heroId);
-    hud.rescueBanner.querySelector('strong').textContent = `${unlockedNow ? '★主人公解放！ ' : ''}${info.name} がパーティに加わった！（${battle.squad.length} / 5）`;
+    hud.rescueBanner.querySelector('strong').textContent = `${info.name}が、仲間になった！（${battle.squad.length} / 5）`;
+    if (unlockedNow) hud.rescueBanner.querySelector('strong').insertAdjacentHTML('beforeend', '<em>★主人公に選べます</em>');
     hud.rescueBanner.querySelector('p').textContent = info.line;
     rescueUntil = battle.time + 4.4;
     hud.rescueBanner.classList.add('show');
@@ -724,7 +775,7 @@
     const leadId = battle.player.heroId, partnerId = battle.partner.heroId;
     const bond = Bonds.get(leadId, partnerId);
     if (seenFinishers.has(bond.key)) {
-      if (noticeUntil <= battle.time) notify(`連携奥義　${bond.name}`, 1.35);
+      if (noticeUntil <= battle.time) notify(bond.name, 1.35);
       return;
     }
     seenFinishers.add(bond.key);
@@ -742,12 +793,14 @@
 
   function launchBattle(perk = null) {
     runPerk = perk;
-    decision = rescuePromise = null;
+    decision = answer = null;
+    newDelivery = false;
     newUnlocks = [];
     pendingScenes.length = 0;
     seenFinishers.clear();
     battle = new Battle(saved.lead);
     battle.autoBurst = saved.autoBurst;
+    battle.easy = saved.easy;
     battle.applyStoryBonus(saved.bondExp.map(bondRankOf), perk);
     rememberChapter('prologue');
     lastHit = -1;
@@ -765,8 +818,7 @@
     navigate('battle');
     Renderer.resetCamera(battle);
     Sounds.play('start');
-    const perkLabel = perk === 'hp' ? '（初期HP+20）' : perk === 'power' ? '（攻撃+8%・奥義+25%）' : perk === 'bond' ? '（速度＆絆EXP UP）' : '';
-    notify(`最初に救った仲間が、あなたの相棒に${perkLabel}`, 3.6);
+    notify('夜八時四十分　まずは、だれかを助けにいこう', 3.6);
     draw();
   }
 
@@ -775,8 +827,6 @@
     if (!isUnlocked(saved.lead)) saved.lead = 0;
     if (!skipPrologue && saved.storyEvents) {
       const a = saved.lead;
-      saved.unlockedChapters.prologue = true;
-      save();
       clearMovement();
       VN.play(StoryData.buildPrologue(a), {
         calm: saved.calm,
@@ -825,6 +875,9 @@
     draw();
   }
 
+  // 一分で、町の時計が一時間すすむ。鐘が九つ鳴ると、朝の五時。
+  const HOURS = ['夜八時四十分', '夜九時', '夜十時', '夜十一時', '夜の十二時', '夜中の一時', '夜中の二時', '夜中の三時', '朝の四時', '朝の五時'];
+
   function updateHudState() {
     const write = (el, val) => { if (el.textContent !== String(val)) el.textContent = val; };
 
@@ -844,12 +897,11 @@
     }
     const leadHero = battle.leaderHero;
     write(hud.auraLine, battle.overdrive > 0
-      ? `★ オーバードライブ発動中 (${Math.ceil(battle.overdrive)}s)`
+      ? `★ みんなで全力！　あと ${Math.ceil(battle.overdrive)}秒`
       : `${leadHero.name}　${leadHero.skill}　／　${leadHero.leaderName}`);
     hud.auraLine.classList.toggle('od', battle.overdrive > 0);
 
-    write(hud.zone, battle.boss ? '最終幕　' + ['','葬鐘','逆さ時計','最後の羽'][battle.boss.phase] :
-      `${battle.zone.name}　・　鐘 ${battle.bell}/9`);
+    write(hud.zone, battle.boss ? `塔の下　・　結界 ${battle.boss.phase} / 3` : `${battle.zone.name}　・　${HOURS[battle.bell]}`);
     const boss = battle.boss, guard = battle.guard, focus = battle.focus;
     const bossBar = boss || guard;
     const shielded = boss && boss.shield > 0;
@@ -869,19 +921,19 @@
       const blocked = rescue && focus.guard?.hp > 0;
       hud.channel.classList.toggle('interrupted', !!hurt);
       hud.channel.classList.toggle('rescuing', rescue);
-      const target = rescue ? heroes[focus.heroId].name + '　鎖 ' + focus.chains + '/3' : '祭壇　' + focus.reward;
-      write(hud.channelText, `${target}　${hurt ? '被弾で後退' : blocked ? '番兵を倒す' : Math.floor(focus.progress*100)+'%'}`);
+      const target = rescue ? heroes[focus.heroId].name + '　鎖 ' + focus.chains + '/3' : '錠前　' + focus.reward;
+      write(hud.channelText, `${target}　${hurt ? 'いたっ！ すこし戻った' : blocked ? '番兵を倒そう' : Math.floor(focus.progress*100)+'%'}`);
       hud.channelFill.style.transform = `scaleX(${focus.progress})`;
     }
     if (boss) {
-      write(hud.stage, shielded ? 'ノクティスの結界を破る' : '夜王ノクティス　' + (boss.pattern || ''));
+      write(hud.stage, shielded ? '王さまの結界を破る' : 'ノクティス　' + (boss.pattern || ''));
     } else if (guard) {
-      write(hud.stage,'鐘守を倒して鍵を奪う');
+      write(hud.stage,'鍵番を倒して、鍵をもらう');
     } else if (battle.escort && !focus) {
-      write(hud.stage, `小鳥を追う　${battle.escort.notes}/3　残り ${Math.ceil(battle.escort.until-battle.time)}秒`);
+      write(hud.stage, `小鳥を追いかける　${battle.escort.notes}/3　あと ${Math.ceil(battle.escort.until-battle.time)}秒`);
     } else {
-      const clock = battle.nextBell > 0 ? `${battle.nextEvent}まで ${tick}秒` : '祭壇へ向かおう';
-      write(hud.stage, `祭壇 ${battle.altarsCleared}/3　${clock}`);
+      const clock = battle.nextBell > 0 ? `${battle.nextEvent}まで ${tick}秒` : '錠前へ向かおう';
+      write(hud.stage, `錠前 ${battle.altarsCleared}/3　${clock}`);
     }
     if (!hud.altars.hidden) {
       const key = `${battle.bell}-${battle.keys}-${battle.squad.length}`;
@@ -899,21 +951,23 @@
     };
     hud.instructions.hidden = true;
     if (shielded) {
-      guide(battle.partner ? '展開で夜王を糸に挟む' : 'ダッシュで結界を切る', '夜王に向かってダッシュしても結界を削れる');
+      guide(battle.partner ? '「展開」で、王さまを光の糸にはさむ' : 'ダッシュで結界を切る', '王さまに向かってダッシュしても、結界はけずれる');
     } else if (rescue) {
       const guardAlive = focus.guard?.hp > 0;
       const hit = focus.hurtUntil > battle.time;
-      guide(hit ? '被弾で中断　切った鎖は残ります' : guardAlive ? '鎖の番兵を倒して救出を終えよう' : '緑の円内で鎖を切る',
-        hit ? '危ない時は円の外へ退いて立て直そう' : guardAlive ? '光の糸と自動攻撃で番兵を狙う' : '赤い予告を避ける　／　被弾でゲージが少し戻る');
+      guide(hit ? 'あたると、すこし戻る　切った鎖は、切れたまま' : guardAlive ? '番兵を倒すと、最後の鎖が切れる' : '緑の円の中にいると、鎖が切れていく',
+        hit ? 'あぶないときは、円の外へ逃げて大丈夫' : guardAlive ? '攻撃は自動　近くで動きつづけよう' : '赤い円が出たら、よける');
     } else if (focus) {
-      guide('祭壇の円内で攻撃を避ける', battle.partner ? '展開で祭壇を糸に挟むと解放が早まる' : '円の外に出ても進みは残る');
+      guide('円の中で、錠前を開ける', '「展開」で錠前を光の糸にはさむと、早く開く');
     } else if (battle.canSeal) {
-      guide('鍵を使う祭壇を選ぼう', '金色の矢印の先へ　／　祭壇ごとに違う加護を得る');
+      guide('鍵がある　錠前を開けにいこう', '金色の矢印の先へ　／　錠前ごとに、もらえる力がちがう');
+    } else if (battle.keys > 0 && battle.squad.length < 2) {
+      guide('錠前は大きくて、ひとりでは回らない', '先に、だれかを助けよう');
     } else if (battle.canRescue && !guard && !battle.escort) {
       const h = heroes[battle.trackId];
-      if (h) guide(h.name + 'を救出　' + h.skill, h.description);
-      else if (battle.time < 25 || !battle.partner) guide('地図で仲間を選び、緑の円へ', '矢印・WASD・ドラッグで移動　／　攻撃は自動');
-      else if (battle.nextBell >= 48) guide('新しい仲間を救出できる', '地図から救出先を選ぼう');
+      if (h) guide(h.name + 'を助けにいく', `${h.skill}　${h.description}`);
+      else if (battle.time < 25 || !battle.partner) guide('地図で助けたい人を選び、緑の円へ', '矢印・WASD・ドラッグで移動　／　攻撃は自動');
+      else if (battle.nextBell >= 48) guide('もうひとり、助けられる', '地図で、行き先を選ぼう');
     }
     const squadButtons = hud.squadBar.children;
     for (let i = 0; i < squadButtons.length; i++) {
@@ -960,31 +1014,41 @@
 
     if (battle.time > noticeUntil && hud.notice.classList.contains('show')) hud.notice.classList.remove('show');
     if (battle.time > rescueUntil && hud.rescueBanner.classList.contains('show')) hud.rescueBanner.classList.remove('show');
+    if (answer && battle.time >= answer.at) {
+      showChatter(answer.who, answer.reply, 4.6);
+      answer = null;
+    }
     if (battle.time > chatterUntil && hud.chatter.classList.contains('show')) hud.chatter.classList.remove('show');
   }
 
   function act(action, i, el) {
     if (!['dash', 'burst'].includes(action)) {
-      Sounds.play(['select', 'demo', 'formation', 'leader', 'gal-hero', 'gal-tab'].includes(action) ? 'select' : 'click');
+      Sounds.play(['select', 'demo', 'mode', 'formation', 'leader', 'gal-hero', 'gal-tab'].includes(action) ? 'select' : 'click');
     }
     switch (action) {
       case 'heroes': case 'title': navigate(action); break;
-      case 'gallery': openGallery(screen === 'battle' ? 'title' : screen, saved.lead, 'heroes'); break;
+      case 'gallery': openGallery(screen === 'battle' ? 'title' : screen, saved.lead, 'story'); break;
       case 'profile': openGallery('heroes', previewHero, 'heroes'); break;
       case 'gallery-back': navigate(galleryOrigin); break;
       case 'gal-tab': galleryTab = el?.dataset.tab || 'heroes'; renderGallery(); break;
       case 'gal-hero': galleryHero = i; renderGallery(); break;
       case 'play-bond': playBondEpisode(Number(el.dataset.hero), Number(el.dataset.ep)); break;
-      case 'play-main': playMainChapter(el.dataset.chapter); break;
-      case 'ending': playMainChapter('epilogue',saved.endings[el.dataset.ending]); break;
-      case 'rescue-story': playMainChapter('rescue',{hero:saved.rescued[i],partner:i}); break;
+      case 'play-main': readScenes([chapterScene(galleryHero, el.dataset.chapter)]); break;
+      case 'play-route': readScenes(StoryData.CHAPTERS.map(c => chapterScene(galleryHero, c.id))); break;
+      case 'play-meet': readScenes([StoryData.buildRescue(galleryHero, i, routeOf(galleryHero).met[i] === 'first')]); break;
+      case 'play-bird': readScenes([StoryData.buildSong(galleryHero, i)]); break;
+      case 'ending': readScenes([chapterScene(galleryHero, 'epilogue', routeOf(galleryHero).endings[el.dataset.ending])]); break;
+      case 'play-finale': playFinale(i, !!el.dataset.all); break;
+      case 'play-finale-all': playFinale(0, true); break;
+      case 'next-hero': navigate('heroes'); selectHero(i); break;
       case 'demo': demoLv = i === 4 ? 4 : 1; renderFormation(); break;
+      case 'mode': setEasy(i === 1); break;
       case 'map': openMap(); break;
       case 'track':
         if (battle && heroes[i]) {
           battle.trackId = i;
           hideModal();
-          notify(`${heroes[i].name}のもとへ　${heroes[i].skill}`, 2.4);
+          notify(`${heroes[i].name}を助けにいこう`, 2.4);
           draw();
         }
         break;
@@ -992,6 +1056,7 @@
       case 'select': selectHero(i); break;
       case 'start': start(false); break;
       case 'retry': start(true); break;
+      case 'retry-easy': setEasy(true); start(true); break;
       case 'dash': doDash(); break;
       case 'burst': doBurst(); break;
       case 'formation': if (battle && el?.dataset.mode) { battle.setFormation(el.dataset.mode); draw(); } break;
@@ -1149,19 +1214,17 @@
 
   function handleZoneChatter(zoneId) {
     for (const m of battle.squad) {
-      const line = StoryData.PROFILES[m.heroId]?.zoneLines?.[zoneId];
+      const line = StoryData.PROFILES[m.heroId].zones[zoneId];
       if (line) { showChatter(m.heroId, line, 4.4); return; }
     }
   }
 
-  function runStory() {
-    return { hero: battle.heroId, partner: battle.partnerId, songs: battle.songs,
-      team: battle.squad.map(m => m.heroId), decision, promise: rescuePromise, perk: runPerk };
+  function runCast() {
+    return { partner: battle.partnerId, songs: battle.songs, team: battle.squad.map(m => m.heroId), decision };
   }
 
   function rememberChapter(id) {
-    saved.unlockedChapters[id] = true;
-    saved.chapterCasts[id] = runStory();
+    routeOf(battle.heroId).chapters[id] = runCast();
     save();
   }
 
@@ -1191,66 +1254,76 @@
     switch (event) {
       case 'hurt': lastHit = b.time; break;
       case 'burst': triggerFinisher(); break;
+      case 'rise': {
+        notify('もう一度、立ち上がった　HPがもどった', 2.6);
+        if (answer) break; // 王さまとの問答は、とちゅうで切らない
+        // 一度めは自分で起きる。二度めは、仲間が手を貸す。
+        const lead = b.player.heroId, mates = b.squad.filter(m => m !== b.player);
+        const helper = b.falls % 2 === 0 ? mates[(b.falls / 2 - 1) % mates.length]?.heroId : null;
+        if (helper != null) showChatter(helper, StoryData.PROFILES[helper].lend);
+        else if (b.boss) exchange('……けがは、ないか。', lead, StoryData.PROFILES[lead].rise);
+        else showChatter(lead, StoryData.PROFILES[lead].rise);
+        break;
+      }
       case 'rescue': {
         const info = b.lastRescue;
         const unlockedNow = unlockHero(info.heroId);
         addBondExp(info.heroId, 15);
         b.trackId = null;
-        const first = b.squad.length === 2;
-        saved.rescued[info.heroId] = a;
+        const first = b.squad.length === 2, route = routeOf(a);
+        if (route.met[info.heroId] !== 'first') route.met[info.heroId] = first ? 'first' : 'later';
         if (first) rememberChapter('rescue');
         else save();
-        enqueue(StoryData.buildRescue(a, info.heroId, first), result => {
-          if (!first) return;
-          rescuePromise = result.flag || null;
-          rememberChapter('rescue');
-        });
+        enqueue(StoryData.buildRescue(a, info.heroId, first));
         showRescueBanner(info, unlockedNow);
         break;
       }
       case 'zone': if (b.lastZoneEntered) handleZoneChatter(b.lastZoneEntered); break;
       case 'awaken': {
         const id = b.lastAwaken;
-        showChatter(id, StoryData.PROFILES[id].awakenLine, 3.8);
-        notify(`${heroes[id].name}　${heroes[id].evolvedName} 覚醒`, 2.4);
+        showChatter(id, StoryData.PROFILES[id].awaken, 3.8);
+        notify(`${heroes[id].name}　覚醒「${heroes[id].evolvedName}」`, 2.4);
         break;
       }
-      case 'raid': notify(`${b.lastRaid}　包囲に注意`, 2.4); break;
+      case 'raid': notify(`${b.lastRaid}が来た　囲まれないように`, 2.4); break;
       case 'bell':
-        if (b.bell % 3 === 1) notify(`第${b.bell}鐘　救出枠が増えた　仲間を探そう`);
+        if (b.bell % 3 === 1) notify(`${HOURS[b.bell]}　もうひとり、助けられる`);
         break;
-      case 'chain': if (b.focus?.chains === 1) notify('鎖が1本切れた　円の外に出ても切れたまま', 2); break;
-      case 'jailer': notify('番兵が現れた　倒すまで最後の鎖は切れない'); break;
-      case 'bird': notify('青い小鳥を3回追うと、失われた声が戻る', 3.5); break;
-      case 'flew': notify('小鳥は鐘楼へ飛び去った',2); break;
+      case 'chain': if (b.focus?.chains === 1) notify('鎖が1本切れた　円の外に出ても、切れたまま', 2); break;
+      case 'jailer': notify('番兵が来た　倒すまで、最後の鎖は切れない'); break;
+      case 'bird': notify('青い小鳥だ　3回追いつくと、残っている声が聞ける', 3.5); break;
+      case 'flew': notify('小鳥は、塔のほうへ飛んでいった', 2); break;
       case 'song':
-        showChatter(a, StoryData.songLines[b.songs - 1], 5);
-        notify('小鳥の記憶　' + b.songs + ' / 3　宝箱を発見');
+        routeOf(a).songs = Math.max(routeOf(a).songs, b.songs);
+        save();
+        enqueue(StoryData.buildSong(a, b.songs - 1));
+        notify(`小鳥の声　${b.songs} / 3　宝箱がある`);
         break;
-      case 'miniboss': notify(`鐘守「${b.lastMiniboss}」襲来`, 2.6); break;
-      case 'key': notify('鐘守の鍵を入手　祭壇をひとつ解放できる', 3); break;
+      case 'miniboss': notify(`鍵番の「${b.lastMiniboss}」が来た`, 2.6); break;
+      case 'key': notify(b.squad.length > 1 ? '鍵を手に入れた　錠前を、ひとつ開けられる' : '鍵を手に入れた　錠前は、ふたりいれば開けられる', 3); break;
       case 'seal': {
         const n = b.altarsCleared;
         if (n === 1 || n === 2) {
           rememberChapter('altar' + n);
-          enqueue(StoryData.buildAltarStory(n, a, b.partnerId, b.songs, rescuePromise));
-          notify(`祭壇を解放　${b.lastAltar.reward}`, 2.8);
+          enqueue(StoryData.buildAltarStory(n, a, b.partnerId));
+          notify(`錠前が開いた　${b.lastAltar.reward}`, 2.8);
         }
         break;
       }
       case 'boss': {
         rememberChapter('boss');
-        enqueue(StoryData.buildBossScene(a, b.partnerId, b.squad.map(m => m.heroId), b.songs, rescuePromise), result => {
+        enqueue(StoryData.buildBossScene(a, b.partnerId, b.squad.map(m => m.heroId), b.songs), result => {
           decision = result.flag || 'release';
-          rememberChapter('boss');
+          showChatter(a, StoryData.PROFILES[a].boss, 4.6);
         });
-        notify('九つ目の鐘　夜王ノクティス', 3);
+        notify('王さまを、止めよう', 3);
         break;
       }
       case 'phase':
-        notify(b.boss.phase === 2 ? '第二の結界　「まだ、諦めきれないんだ……！」' : '最後の結界　「頼む、私の迷いを断ち切ってくれ！」', 3);
+        notify(b.boss.phase === 2 ? 'ふたつめの結界' : 'さいごの結界', 3);
+        exchange(b.boss.phase === 2 ? '雷が落ちたら、どうする……！' : '……帰ってくると、約束できるのか。', a, StoryData.PROFILES[a].phase[b.boss.phase - 2]);
         break;
-      case 'break': notify('結界が割れた　夜王に攻撃が届く', 2); break;
+      case 'break': notify('結界が割れた　いまなら、とどく', 2); break;
     }
   }
 

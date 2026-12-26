@@ -56,15 +56,17 @@ async function nextStop(page, until = 940) {
   }, until);
 }
 
+// Read a scene page by page, the way a player does, and return every page that was shown.
 async function readScene(page, pick=0, visit=null) {
   const lines = [];
-  for (let i=0; i<60; i++) {
+  for (let i=0; i<200; i++) {
     const state = await page.evaluate(() => {
       if (!VN.active) return null;
       const el = s=>document.querySelector('#vn '+s);
-      if (el('.vn-choices').hidden && el('.vn-next').hidden) VN.advance();
+      if (el('.vn-unread')) VN.advance(); // finish typing the page first
       return {
         chapter:el('.vn-chapter').textContent, title:el('.vn-title').textContent,
+        voice:document.getElementById('vn').dataset.voice,
         speaker:el('.vn-name').textContent, text:el('.vn-text').textContent,
         cg:el('.vn-cg').hidden ? '' : el('.vn-cg').dataset.cg,
         choices:[...el('.vn-choices').children].map(b=>b.innerText)
