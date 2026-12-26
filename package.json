@@ -1,0 +1,17 @@
+{
+  "name": "survivor",
+  "version": "1.0.0",
+  "description": "紅月のノクターン – ゴシック幻想アクションRPG",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "build": "node tools/pack.cjs",
+    "font": "node tools/font.cjs"
+  },
+  "type": "commonjs",
+  "devDependencies": {
+    "@fontsource/shippori-mincho": "^6.0.0",
+    "@playwright/test": "^1.66.1",
+    "subset-font": "^2.10.0"
+  }
+}

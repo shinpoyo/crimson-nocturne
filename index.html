@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0816">
+  <title>紅月のノクターン ｜ Crimson Nocturne</title>
+  <link rel="icon" href="assets/actors/0.png">
+  <link rel="preload" as="image" href="assets/duo.webp">
+  <link rel="preload" as="image" href="assets/logo.webp">
+  <link rel="stylesheet" href="src/style.css">
+  <link rel="stylesheet" href="src/battle.css">
+  <link rel="stylesheet" href="src/responsive.css">
+  <link rel="stylesheet" href="src/night.css">
+  <script>const assetPath = path => path;</script>
+  <script defer src="src/data.js"></script>
+  <script defer src="src/battle.js"></script>
+  <script defer src="src/bonds.js"></script>
+  <script defer src="src/episodes.js"></script>
+  <script defer src="src/story.js"></script>
+  <script defer src="src/sound.js"></script>
+  <script defer src="src/ornaments.js"></script>
+  <script defer src="src/vn.js"></script>
+  <script defer src="src/render.js"></script>
+  <script defer src="src/main.js"></script>
+</head>
+<body>
+  <main id="game" data-screen="title">
+    <div class="backdrop"></div>
+    <canvas id="field" aria-label="戦場" hidden></canvas>
+    <canvas id="petals" aria-hidden="true"></canvas>
+    <div id="trim" aria-hidden="true"></div>
+    <div id="interface">
+      <section id="title">
+        <h1><img src="assets/logo.webp" alt="Crimson Nocturne"><span class="decorated">紅月のノクターン</span></h1>
+        <div class="title-actions">
+          <button class="primary" data-action="heroes" data-icon="swords">ゲーム開始</button>
+          <div class="pair trio">
+            <button data-action="gallery" data-icon="heart">物語・図鑑</button>
+            <button data-action="help" data-icon="book">遊び方</button>
+            <button data-action="records" data-icon="cup">戦績</button>
+          </div>
+        </div>
+      </section>
+      <div class="version">Ver. 5.1.0</div>
+      <section id="heroes" hidden>
+        <button class="back" data-action="title" data-icon="back">戻る</button>
+        <h2><small>Crimson Nocturne</small><span class="decorated">主人公を選ぶ</span></h2>
+        <div id="formation">
+          <button class="member first" data-action="profile" aria-label="人物紹介を開く"></button>
+          <div id="roster">
+            <div id="cast" aria-label="ヒロイン一覧"></div>
+          </div>
+          <section id="kit" aria-label="戦い方">
+            <div class="demo-tabs"><b>試し撃ち</b>
+              <button data-action="demo" data-id="1" aria-pressed="true">初期</button>
+              <button data-action="demo" data-id="4" aria-pressed="false">覚醒</button>
+            </div>
+            <div class="showcase-wrap">
+              <canvas id="showcase" width="720" height="336" aria-label="自動攻撃の実演"></canvas>
+              <div class="showcase-lock" hidden><strong>鎖に囚われている</strong><span>古城領の戦場で救出すると解放</span></div>
+            </div>
+            <div id="ability" aria-live="polite"></div>
+          </section>
+        </div>
+        <p class="departure-note"><b>1人で出撃</b>　最初に救った仲間が相棒に。最大5人で夜明けを目指す。</p>
+        <div class="hero-footer">
+          <button class="secondary" data-action="profile" data-icon="heart">人物紹介・絆</button>
+          <button class="primary" data-action="start" data-icon="swords">出撃する</button>
+        </div>
+        <small class="estimate">戦闘時間の目安　10〜15分</small>
+      </section>
+      <section id="gallery" hidden>
+        <button class="back" data-action="gallery-back" data-icon="back">戻る</button>
+        <div class="gal-head">
+          <h2><small>Story &amp; Characters</small><span class="decorated">物語とヒロイン図鑑</span></h2>
+          <div class="gal-tabs" role="tablist">
+            <button role="tab" data-action="gal-tab" data-tab="heroes" aria-selected="true">ヒロイン図鑑・絆</button>
+            <button role="tab" data-action="gal-tab" data-tab="story" aria-selected="false">メインストーリー</button>
+            <button role="tab" data-action="gal-tab" data-tab="pairs" aria-selected="false">ペア掛け合い</button>
+          </div>
+        </div>
+        <div id="gal-body"></div>
+      </section>
+      <nav id="controls" aria-label="ゲーム設定">
+        <button class="round" data-action="mute" data-icon="audio" title="ミュート" aria-label="ミュート"></button>
+        <button class="round" data-action="options" data-icon="gear" title="設定" aria-label="設定"></button>
+        <button class="round" data-action="full" data-icon="full" title="全画面" aria-label="全画面"></button>
+      </nav>
+      <section id="hud" hidden>
+        <div class="status">
+          <div id="squad-bar" aria-label="パーティ編成"></div>
+          <div class="bars">
+            <div class="hp"><i></i><b></b></div>
+            <div class="xp-row">
+              <span id="lvl">Lv.1</span>
+              <div class="xp"><i></i></div>
+              <span id="combo" hidden></span>
+            </div>
+            <div id="aura-line"></div>
+          </div>
+        </div>
+        <div id="objective">
+          <span id="zone"></span>
+          <strong id="stage"></strong>
+          <div id="altars"></div>
+          <div id="channel" hidden><b></b><span><i></i></span></div>
+          <div id="boss" hidden><i></i><b></b></div>
+        </div>
+        <div class="time"><strong id="clock"></strong><span id="count"></span></div>
+        <button class="round" data-action="pause" data-icon="pause" title="一時停止 (Esc)" aria-label="一時停止"></button>
+        <button id="open-map" data-action="map" title="地図を開く (M)" aria-label="地図を開く"><span>地図 <kbd>M</kbd></span></button>
+        <div id="notice" role="status" hidden></div>
+        <div id="rescue-banner" hidden><img alt=""><div><strong></strong><p></p></div></div>
+        <div id="chatter" hidden><img alt=""><div><b></b><p></p></div></div>
+        <div id="finisher" aria-hidden="true">
+          <div><img alt=""><img alt=""><span></span></div>
+        </div>
+        <div id="instructions"><strong id="guide"></strong><span id="tip"></span></div>
+        <div id="stick" hidden><div></div></div>
+        <div id="tactics">
+          <div id="formations" aria-label="陣形切替">
+            <button data-action="formation" data-mode="trail" data-icon="trail"><span>並走</span><kbd>Q</kbd></button>
+            <button data-action="formation" data-mode="spread" data-icon="spread"><span>展開</span><kbd>E</kbd></button>
+            <button data-action="formation" data-mode="vanguard" data-icon="vanguard"><span>突撃</span><kbd>R</kbd></button>
+          </div>
+          <div id="relics"></div>
+        </div>
+        <div id="skills">
+          <button id="dash" data-action="dash" title="月歩ダッシュ (Space)">
+            <span class="glyph" data-icon="dash"></span><b></b>
+            <small>ダッシュ <kbd>Space</kbd></small>
+          </button>
+          <button id="burst" data-action="burst" title="連携奥義 (F)">
+            <span class="glyph" data-icon="burst"></span><b></b>
+            <small>連携奥義 <kbd>F</kbd></small>
+          </button>
+        </div>
+      </section>
+    </div>
+    <div id="overlay" hidden>
+      <section id="dialog" aria-modal="true" aria-labelledby="heading" role="dialog" tabindex="-1"></section>
+    </div>
+    <section id="vn" hidden aria-modal="true" role="dialog" aria-label="ストーリー会話" tabindex="-1">
+      <div class="vn-top">
+        <div class="vn-meta">
+          <span class="vn-chapter"></span>
+          <strong class="vn-title"></strong>
+          <small class="vn-setting"></small>
+        </div>
+        <div class="vn-ctrl">
+          <span class="vn-step"></span>
+          <button type="button" data-vn="log">履歴</button>
+          <button type="button" data-vn="auto" aria-pressed="false">自動</button>
+          <button type="button" data-vn="skip">スキップ</button>
+        </div>
+      </div>
+      <div class="vn-stage">
+        <div class="vn-portrait left"><img alt=""></div>
+        <div class="vn-cg" hidden><img alt=""></div>
+        <div class="vn-portrait right"><img alt=""></div>
+      </div>
+      <div class="vn-choices" hidden></div>
+      <div class="vn-history" hidden><h3>会話の履歴</h3><div></div><button type="button" data-vn="back">会話に戻る</button></div>
+      <div class="vn-box">
+        <div class="vn-head"><strong class="vn-name"></strong><span class="vn-role"></span></div>
+        <p class="vn-text"></p>
+        <span class="vn-next">クリック / Space で進む ◆</span>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
