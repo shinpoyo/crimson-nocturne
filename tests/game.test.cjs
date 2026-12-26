@@ -363,6 +363,12 @@ test('portrait mobile (390x844) supports gradual unlock UI, map, touch controls 
   });
   assert.ok(pick.mode.top >= pick.note.bottom && pick.mode.bottom <= pick.start.top, 'the difficulty sits between the story and the way out');
   assert.ok(pick.mode.left >= 0 && pick.mode.right <= 390 && pick.start.right <= 390 && pick.start.bottom <= 844);
+  assert.deepEqual(await page.evaluate(() => {
+    const game = document.querySelector('#game');
+    document.querySelector('.backdrop').style.transition = 'none'; // the blurred backdrop is larger than the stage
+    game.scrollTo(99, 99);
+    return [game.scrollLeft, game.scrollTop, document.scrollingElement.scrollLeft, document.scrollingElement.scrollTop];
+  }), [0, 0, 0, 0], 'nothing can push the stage out of place');
   await action(page, 'start').tap();
   await vnVisible(page);
   assert.equal(await page.locator('#vn .vn-setting').isVisible(), true, 'the phone layout also says where we are');
