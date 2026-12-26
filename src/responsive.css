@@ -16,7 +16,11 @@
   .title-actions{margin-top:3.5vh;width:96%}
   .title-actions .primary{height:clamp(52px,7vh,82px);font-size:clamp(20px,2.6vh,32px)}
   .pair{margin-top:1.5vh}
-  .pair button{height:clamp(45px,5.8vh,70px);font-size:clamp(16px,2vh,26px)}
+  .pair button{height:clamp(45px,5.8vh,70px);font-size:clamp(14px,2vh,22px)}
+  .pair.trio{gap:8px}
+  .pair.trio button{height:clamp(44px,5.6vh,56px);font-size:clamp(12px,3.3vw,15px);padding:0 6px;gap:4px;letter-spacing:.02em}
+  .pair.trio button:first-child{flex:1.22}
+  .pair.trio .icon{width:1.1em;height:1.1em}
   .version{right:50%;bottom:2.6%;transform:translateX(50%);font-size:10px}
   #trim svg{width:54px}
   #controls{gap:8px}
@@ -35,16 +39,20 @@
   .hero-footer .secondary{height:44px;font-size:13px;padding:0 12px}
   #heroes .primary{max-width:60vw;height:44px;font-size:clamp(16px,2.2vh,22px)}
 
-  #gallery{padding:56px 12px 14px}
-  .gal-head h2{font-size:20px}
-  .gal-tabs button{padding:.4em .75em;font-size:11px}
-  .gal-hero-view{grid-template-columns:1fr;grid-template-rows:min(28vh,220px) 1fr;gap:10px}
-  .gal-portrait img{object-position:50% 20%}
-  .gal-quote{padding:8px 10px}
-  .gal-quote strong{font-size:20px}
+  #gallery{padding:54px 12px 12px}
+  .gal-head{gap:8px}
+  .gal-head h2{font-size:19px}
+  .gal-head h2 small{display:none}
+  .gal-tabs button{padding:.42em .75em;font-size:11.5px}
+  .gal-hero-view{grid-template-columns:1fr;grid-template-rows:min(21vh,172px) 1fr;gap:8px}
+  .gal-portrait img{object-position:50% 18%}
+  .gal-quote{padding:6px 10px}
+  .gal-quote strong{font-size:19px}
   .gal-quote p{display:none}
   .gal-strip{grid-template-columns:repeat(9,1fr);gap:4px}
-  .gal-meta-grid{grid-template-columns:1fr}
+  .gal-profile,.gal-bond-box{padding:9px 11px}
+  .gal-bio{font-size:12px;line-height:1.5;margin-bottom:6px}
+  .gal-meta-grid{grid-template-columns:1fr 1fr;gap:4px 8px;font-size:11px}
   .gal-pairs{grid-template-columns:1fr}
 
   .vn-stage{inset:68px 2vw 210px;gap:10px}
@@ -119,4 +127,4 @@
 @media (pointer:coarse) {
   #formations kbd,#skills kbd,.choice kbd,.sq-unit kbd,#open-map kbd{display:none}
 }
-.calm *{animation:none!important;transition:none!important}
+.calm *{animation:none!important;transition-property:opacity,color,border-color,background-color!important;transition-duration:150ms!important}

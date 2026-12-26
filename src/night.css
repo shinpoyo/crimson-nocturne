@@ -59,7 +59,8 @@
 }
 .gal-thumb{position:relative}
 #heroes .primary:disabled{
-  opacity:.58;filter:saturate(.38);cursor:not-allowed;box-shadow:none;transform:none;
+  opacity:.62;filter:saturate(.38);cursor:not-allowed;box-shadow:none;transform:none;
+  font-size:clamp(13px,1.95vh,20px);letter-spacing:.06em;
 }
 .unlock-note{
   display:inline-flex;align-items:center;justify-content:center;gap:6px;margin:6px auto;
@@ -165,7 +166,9 @@
 }
 #open-map span{border:1px solid #976836;border-radius:4px;padding:1px 12px;background:#0a091ade}
 #open-map kbd{font-size:.84em;color:#efa982}
-#open-map:hover{background:#f9c16918}
+@media (hover:hover) and (pointer:fine){
+  #open-map:hover{background:#f9c16918}
+}
 .sq-unit{transition:transform .12s,border-color .1s,box-shadow .1s}
 .sq-unit .weapon-mark{
   position:absolute;right:-4px;bottom:2px;width:36%;height:36%;display:grid;place-items:center;
@@ -210,7 +213,7 @@
 .map-zone{
   width:30%;aspect-ratio:1;border-radius:50%;box-shadow:inset 0 0 26px #0a051d55;
   background:color-mix(in srgb,var(--tint) 11%,transparent);border:1px solid color-mix(in srgb,var(--tint) 25%,transparent);
-  align-items:end;padding-bottom:4%;font-size:clamp(9px,1.45vmin,14px);color:var(--tint);text-shadow:0 1px 4px black;
+  align-items:start;padding-top:6%;font-size:clamp(9px,1.35vmin,13px);font-weight:700;color:color-mix(in srgb,var(--tint) 75%,white);text-shadow:0 1px 4px #04020f,0 0 8px #04020f;
 }
 .pin{z-index:1;font-style:normal;text-shadow:0 1px 4px #130616;font-size:clamp(16px,2.7vmin,25px);line-height:1}
 .pin.altar{color:#ff4973}.pin.done{color:#b8adcc}.pin.shrine{color:#77e9ff}.pin.treasure{color:#ffd981}
@@ -300,6 +303,11 @@
 .vn-history p{font-size:clamp(14px,2vh,21px);padding:14px 4px;line-height:1.65;border-top:1px solid #b995694f}
 .vn-history p b{display:block;color:#f3c384;font-size:.88em}
 .vn-history button{padding:9px 24px;border:1px solid #f2c383;border-radius:4px}
+.vn-choices button .choice-body{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;flex:1;min-width:0}
+.vn-choices button .choice-perk{
+  font-style:normal;font:700 .84em/1.3 var(--sans);color:#ffe4a0;white-space:nowrap;
+  padding:2px 9px;border-radius:99px;background:#3a1738e6;border:1px solid #f0c37c88;
+}
 .vn-box{width:min(94vw,1010px);min-height:clamp(146px,20vh,190px)}
 .vn-head{margin-bottom:-4px}
 .vn-text{line-height:1.65;text-wrap:pretty}

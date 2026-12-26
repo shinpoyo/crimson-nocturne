@@ -548,35 +548,37 @@
     image(m.heroId, m.x + Math.cos(m.aim) * step, m.y - 10 - walk + Math.sin(m.aim)*step, h, facing);
     drawWeapon(m);
     ctx.globalAlpha = 1;
-    if (previewing) return;
+    if (previewing || !isLeader) return;
     const top = m.y - h * .58 - 10 + Math.sin(t * 5) * 2.5;
-    if (!isLeader) {
-      const acting = m.actTimer > 0;
-      const tag = acting ? `${hero.name}・${hero.attackTag}` : hero.name;
-      if (acting) {
-        ctx.save();
-        ctx.font = '800 12.5px "Yu Gothic UI","Hiragino Sans",sans-serif';
-        const tw = ctx.measureText(tag).width + 14;
-        const bx = m.x - tw / 2, by = top - 32;
-        ctx.fillStyle = '#0d071be0';
-        ctx.strokeStyle = hero.color;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.roundRect(bx, by, tw, 19, 9); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#fff5e4';
-        ctx.textAlign = 'center';
-        ctx.fillText(tag, m.x, by + 13.5);
-        ctx.restore();
-      } else {
-        label(hero.name, m.x, top - 16, hero.color, 13);
-      }
-      poly([m.x - 5, top - 4, m.x, top - 11, m.x + 5, top - 4, m.x, top], tint, '#101830', 1.3);
-      return;
-    }
     light(m.x, top - 10, 22, '#ffbd5977');
     poly([m.x - 12, top - 14, m.x, top - 9, m.x + 12, top - 14, m.x, top + 1], '#ffd876', '#4e2613', 1.8);
     star(m.x, top - 17, 6, '#fff3bb');
     ctx.fillStyle = '#13091a'; ctx.fillRect(m.x - 26, m.y + 34, 52, 6);
     ctx.fillStyle = '#fd3963'; ctx.fillRect(m.x - 25, m.y + 35, 50 * b.hp / b.maxHp, 4);
+  }
+
+  function drawAllyTag(m, t) {
+    const hero = Battle.HEROES[m.heroId];
+    const top = m.y - 72 * .58 - 10 + Math.sin(t * 5) * 2.5;
+    const acting = m.actTimer > 0;
+    const tag = acting ? `${hero.name}・${hero.attackTag}` : hero.name;
+    if (acting) {
+      ctx.save();
+      ctx.font = '800 12.5px "Yu Gothic UI","Hiragino Sans",sans-serif';
+      const tw = ctx.measureText(tag).width + 14;
+      const bx = m.x - tw / 2, by = top - 32;
+      ctx.fillStyle = '#0d071be8';
+      ctx.strokeStyle = hero.color;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.roundRect(bx, by, tw, 19, 9); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff5e4';
+      ctx.textAlign = 'center';
+      ctx.fillText(tag, m.x, by + 13.5);
+      ctx.restore();
+    } else {
+      label(hero.name, m.x, top - 16, hero.color, 13);
+    }
+    poly([m.x - 5, top - 4, m.x, top - 11, m.x + 5, top - 4, m.x, top], hero.color, '#101830', 1.3);
   }
 
   function drawBlade(blade) {
@@ -1078,6 +1080,7 @@
     for (const f of b.effects) if (f.type === 'warning') drawEffect(f, b);
     for (const m of b.squad) if (m !== b.player) drawMember(m, false, b, t);
     drawMember(b.player, true, b, t);
+    for (const m of b.squad) if (m !== b.player) drawAllyTag(m, t);
     for (const s of b.shots) if (s.type === 'enemy') drawProjectile(s);
     ctx.restore();
 

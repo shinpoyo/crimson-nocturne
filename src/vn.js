@@ -103,9 +103,13 @@
     if (e.choice) {
       next.hidden = true;
       choices.hidden = false;
-      choices.innerHTML = e.choice.map((c,i) =>
-        `<button type="button" data-choice="${i}"><kbd>${i+1}</kbd><span>${c.label}</span></button>`
-      ).join('');
+      choices.innerHTML = e.choice.map((c,i) => {
+        const [main, perk] = c.label.split('　｜　');
+        const body = perk
+          ? `<span class="choice-body"><span>${main}</span><em class="choice-perk">${perk}</em></span>`
+          : `<span>${c.label}</span>`;
+        return `<button type="button" data-choice="${i}"><kbd>${i+1}</kbd>${body}</button>`;
+      }).join('');
       choices.firstElementChild?.focus({preventScroll:true});
       return;
     }
