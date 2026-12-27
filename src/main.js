@@ -7,6 +7,7 @@
   const heroes = Battle.HEROES;
   const relicMap = Object.fromEntries(Battle.RELICS.map(r => [r.id, r]));
   const BOND_THRESHOLDS = [0, 30, 80, 160, 280];
+  const PICTURE_RANK = 2; // この絆ランクで、図鑑のイラストが開く
   const bondRankOf = exp => {
     let rank = 1;
     for (let i = 1; i < BOND_THRESHOLDS.length; i++) if (exp >= BOND_THRESHOLDS[i]) rank = i + 1;
@@ -21,7 +22,6 @@
     numbers: true,
     autoBurst: false,
     easy: false,
-    storyEvents: true,
     calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
     lead: 0,
     unlockedHeroes: [0],
@@ -29,21 +29,13 @@
     runs: 0,
     clears: 0,
     records: heroes.map(() => ({ plays: 0, wins: 0, best: 0, time: 0 })),
-    bonds: {},
-    bondExp: heroes.map(() => 0),
-    readEpisodes: {},
-    routes: {},
-    finale: 0
+    bondExp: heroes.map(() => 0)
   };
   const isRecord = value => !!value && typeof value === 'object' && !Array.isArray(value);
   try {
-    const current = JSON.parse(localStorage.getItem(storageKey));
-    const raw = current || JSON.parse(['v5', 'v4', 'v3'].map(v => localStorage.getItem('nocturne-' + v)).find(Boolean) || 'null');
+    const raw = JSON.parse(['v6', 'v5', 'v4', 'v3'].map(v => localStorage.getItem('nocturne-' + v)).find(Boolean) || 'null');
     if (isRecord(raw)) {
-      // Version 6 replaced the whole story. Heroines, records and bonds carry over; reading starts afresh.
-      if (!current) for (const key of ['readEpisodes', 'unlockedChapters', 'chapterCasts', 'endings']) delete raw[key];
-      const oldRescues = raw.rescued;
-      if (!current) delete raw.rescued;
+      // Anything a story version stored stays in the save untouched. This version never reads it.
       Object.assign(saved, raw);
       if (raw.lead == null && Array.isArray(raw.pair)) saved.lead = raw.pair[0];
       if (!Number.isInteger(saved.lead) || !heroes[saved.lead]) saved.lead = 0;
@@ -55,35 +47,15 @@
       if (!Array.isArray(saved.bondExp) || saved.bondExp.length !== heroes.length) {
         saved.bondExp = heroes.map((_, i) => Number(saved.bondExp?.[i]) || 0);
       }
-      if (!saved.bonds || typeof saved.bonds !== 'object') saved.bonds = {};
-      const validHero = id => Number.isInteger(id) && !!heroes[id];
-      if (!isRecord(saved.routes)) saved.routes = {};
-      for (const [id, route] of Object.entries(saved.routes)) {
-        if (!validHero(Number(id)) || !isRecord(route)) { delete saved.routes[id]; continue; }
-        for (const key of ['chapters', 'met', 'endings']) if (!isRecord(route[key])) route[key] = {};
-        route.songs = Math.max(0, Math.min(3, Number(route.songs) || 0));
-        for (const casts of [route.chapters, route.endings]) {
-          for (const [key, cast] of Object.entries(casts)) {
-            if (!isRecord(cast) || (cast.partner != null && !validHero(cast.partner))) delete casts[key];
-            else cast.team = Array.isArray(cast.team) ? cast.team.filter(validHero) : [];
-          }
-        }
-        for (const b of Object.keys(route.met)) if (!validHero(Number(b)) || b === id) delete route.met[b];
+      const unlocked = new Set([0]);
+      if (Array.isArray(raw.unlockedHeroes)) raw.unlockedHeroes.forEach(id => unlocked.add(id));
+      else {
+        for (const id of Object.keys(raw.rescued || {})) unlocked.add(Number(id));
+        saved.records.forEach((r, i) => { if (r?.plays > 0) unlocked.add(i); });
+        saved.bondExp.forEach((e, i) => { if (e > 0) unlocked.add(i); });
       }
-      saved.finale = Math.max(0, Math.min(StoryData.FINALE.chapters.length, Number(saved.finale) || 0));
-      if (!Array.isArray(saved.unlockedHeroes)) {
-        const set = new Set([0]);
-        for (const id of Object.keys(oldRescues || {})) if (validHero(Number(id))) set.add(Number(id));
-        saved.records.forEach((r, i) => { if (r?.plays > 0) set.add(i); });
-        saved.bondExp.forEach((e, i) => { if (e > 0) set.add(i); });
-        saved.unlockedHeroes = [...set].sort((a, b) => a - b);
-      } else {
-        const set = new Set([0]);
-        for (const id of saved.unlockedHeroes) if (validHero(id)) set.add(id);
-        saved.unlockedHeroes = [...set].sort((a, b) => a - b);
-      }
+      saved.unlockedHeroes = [...unlocked].filter(id => Number.isInteger(id) && heroes[id]).sort((a, b) => a - b);
       if (!saved.unlockedHeroes.includes(saved.lead)) saved.lead = 0;
-      if (!isRecord(saved.readEpisodes)) saved.readEpisodes = {};
       if (raw.runs == null && Array.isArray(raw.pair)) {
         // Previous runs were counted against two starters. Retain their progress but
         // compare times on the new nine-bell course separately.
@@ -98,22 +70,13 @@
   }
 
   let screen = 'title', modal = '', battle, returnFocus, prev = performance.now();
-  let demoLv = 1, previewHero = saved.lead, galleryHero = 0, galleryTab = 'heroes', galleryOrigin = 'title';
-  let noticeUntil = 0, rescueUntil = 0, chatterUntil = 0, answer = null;
+  let demoLv = 1, previewHero = saved.lead, galleryHero = 0, galleryOrigin = 'title';
+  let noticeUntil = 0, rescueUntil = 0, chatterUntil = 0;
   let stick = null, lastHit = -1, lastPaint = 0, slowUntil = 0;
   let lastSquadKey = '', lastObjectiveKey = '', lastRelicKey = '', lastFormKey = '';
-  let runPerk = null, decision = null, newDelivery = false;
-  let newUnlocks = [];
+  let newUnlocks = [], startRanks = [], endAt = 0;
   const isUnlocked = id => saved.unlockedHeroes.includes(id);
 
-  // 主人公ごとの、読んだところ。
-  function routeOf(id) {
-    return saved.routes[id] ||= { chapters: {}, met: {}, endings: {}, songs: 0 };
-  }
-  const isCleared = id => Object.keys(saved.routes[id]?.endings || {}).length > 0;
-  const deliveries = () => heroes.filter(h => isCleared(h.id)).length;
-  const finaleOpen = () => deliveries() === heroes.length;
-  const nextReader = () => heroes.find(h => isUnlocked(h.id) && !isCleared(h.id));
   function unlockHero(id) {
     if (!heroes[id] || isUnlocked(id)) return false;
     saved.unlockedHeroes.push(id);
@@ -122,7 +85,6 @@
     save();
     return true;
   }
-  const pendingScenes = [];
   const seenFinishers = new Set();
   const keys = new Set();
   const ui = $('#interface');
@@ -135,6 +97,7 @@
   const heroPic = i => assetPath(`assets/hero-${i}.webp`);
   const avatar = i => assetPath(`assets/avatar-${i}.webp`);
   const spritePic = i => assetPath(`assets/actors/${i}.png`);
+  const picture = i => assetPath(`assets/memory-${i}.webp`);
 
   document.documentElement.style.setProperty('--court', `url("${new URL(assetPath('assets/court.webp'), document.baseURI).href}")`);
   decorate(ui);
@@ -153,19 +116,15 @@
   const castButtons = [...document.querySelectorAll('#cast .hero')];
   const modeButtons = [...document.querySelectorAll('.mode button')];
   const formButtons = [...document.querySelectorAll('#formations button')];
-  const galTabs = [...document.querySelectorAll('.gal-tabs button')];
 
   function addBondExp(heroId, amount) {
-    if (!heroes[heroId] || amount <= 0) return false;
-    const before = bondRankOf(saved.bondExp[heroId]);
+    if (!heroes[heroId] || amount <= 0) return;
     saved.bondExp[heroId] += amount;
-    const after = bondRankOf(saved.bondExp[heroId]);
     save();
-    return after > before;
   }
 
   function renderFormation() {
-    const hero = heroes[previewHero] || heroes[0], p = StoryData.PROFILES[hero.id];
+    const hero = heroes[previewHero] || heroes[0], p = Cast[hero.id];
     const unlocked = isUnlocked(hero.id);
     const rank = bondRankOf(saved.bondExp[hero.id]);
     const tint = hero.color;
@@ -183,7 +142,6 @@
       const open = isUnlocked(i);
       const selected = previewHero === i;
       btn.classList.toggle('locked', !open);
-      btn.classList.toggle('read', isCleared(i));
       btn.dataset.slot = selected ? '0' : '';
       btn.setAttribute('aria-pressed', String(selected));
       btn.querySelector('.role').textContent = !open ? '未解放' : saved.lead === i ? '主人公' : '';
@@ -202,15 +160,16 @@
       <div>${icon('heart')} HP ${hero.hp + 20 + (rank - 1) * 3}<span>${hero.leaderName}</span></div>
       <p>${hero.leaderDesc}</p>` : `
       <strong>${icon(hero.weapon)}<span>${hero.skill}</span><em class="attack-tag">${hero.attackTag}</em></strong>
-      <p>いまは鎖につかまっています。ほかの主人公で出かけて、地図（M）で${hero.name}を選び、助けにいきましょう。</p>
-      <div>${icon('heart')} 選べるようになるには<span>戦いの中で助ける</span></div>
-      <p>助けると、${hero.name}を主人公にした物語も読めます。</p>`;
-    $('.departure-note').innerHTML = `<b>『${p.title}』${isCleared(hero.id) ? '<i>読了</i>' : ''}</b><span>${p.blurb}</span>`;
-    $('.estimate').textContent = `選べる主人公　${saved.unlockedHeroes.length} / ${heroes.length}人　　／　　戦い 10〜15分＋物語`;
+      <p>${hero.description}</p>
+      <p>ほかの主人公で出撃して、地図（M）で${hero.name}を選び、助けにいきましょう。一度助ければ、いつでも選べます。</p>`;
+    const count = saved.unlockedHeroes.length;
+    $('.departure-note').innerHTML = `<b>錠前を3つ開けて、ボスのノクティスを倒そう</b><span>${count < heroes.length
+      ? '戦いの中で助けた仲間は、つぎから主人公に選べます' : '9人全員、主人公に選べます'}</span>`;
+    $('.estimate').textContent = `選べる主人公　${count} / ${heroes.length}人　　／　　1回 10〜15分`;
     for (const btn of modeButtons) btn.setAttribute('aria-pressed', String((btn.dataset.id === '1') === saved.easy));
     const startBtn = $('#heroes [data-action=start]');
     startBtn.disabled = !unlocked;
-    startBtn.innerHTML = unlocked ? `${icon('swords')}出かける` : '助けると、選べます';
+    startBtn.innerHTML = unlocked ? `${icon('swords')}出撃する` : '助けると、選べます';
     if (unlocked) Renderer.showcase(demoCanvas, hero.id, demoLv, performance.now(), saved.calm);
   }
 
@@ -232,144 +191,63 @@
     save();
   }
 
-  // --- Heroine Gallery & Story Archive ---
+  // --- キャラクター図鑑 ---
   function renderGallery() {
-    for (const t of galTabs) {
-      t.setAttribute('aria-selected', String(t.dataset.tab === galleryTab));
-    }
-    const body = $('#gal-body');
-    if (galleryTab === 'heroes') {
-      const h = heroes[galleryHero];
-      const p = StoryData.PROFILES[galleryHero];
-      const unlocked = isUnlocked(galleryHero);
-      const exp = saved.bondExp[galleryHero];
-      const rank = bondRankOf(exp);
-      const nextFloor = BOND_THRESHOLDS[rank - 1];
-      const nextCap = BOND_THRESHOLDS[rank] ?? BOND_THRESHOLDS[BOND_THRESHOLDS.length - 1];
-      const ratio = rank >= 5 ? 1 : Math.min(1, (exp - nextFloor) / Math.max(1, nextCap - nextFloor));
-      const eps = StoryData.BOND_EPISODES[galleryHero] || [];
-      const hpBonus = (rank - 1) * 3;
-      const powBonus = Number(((rank - 1) * .8).toFixed(1));
-      body.innerHTML = `
-        <div class="gal-hero-view" style="--tint:${h.color}">
-          <div class="gal-portrait${unlocked ? '' : ' locked'}">
-            <img src="${heroPic(h.id)}" alt="${h.name}">
-            ${unlocked ? '' : '<span class="lock-seal"><b>未解放</b><small>助けると、くわしく読める</small></span>'}
-            <div class="gal-quote"><strong>${h.name}</strong><span>${h.title}</span><p>${unlocked ? p.tagline : '鎖につかまっている'}</p></div>
+    const h = heroes[galleryHero], p = Cast[galleryHero];
+    const unlocked = isUnlocked(h.id);
+    const exp = saved.bondExp[h.id], rank = bondRankOf(exp);
+    const from = BOND_THRESHOLDS[rank - 1], to = BOND_THRESHOLDS[rank];
+    const ratio = !unlocked ? 0 : to ? (exp - from) / (to - from) : 1;
+    const drawn = unlocked && rank >= PICTURE_RANK;
+    const bonus = `HP +${(rank - 1) * 3} ／ 攻撃力 +${Number(((rank - 1) * .8).toFixed(1))}%`;
+    $('#gal-body').innerHTML = `
+      <div class="gal-hero-view" style="--tint:${h.color};--face:${p.face}%">
+        <div class="gal-portrait${unlocked ? '' : ' locked'}">
+          <img src="${heroPic(h.id)}" alt="${h.name}">
+          ${unlocked ? '' : '<span class="lock-seal"><b>未解放</b><small>助けると、選べるようになる</small></span>'}
+          <div class="gal-quote"><strong>${h.name}</strong><span>${h.title}</span><p>${unlocked ? p.tagline : '鎖につかまっている'}</p></div>
+        </div>
+        <div class="gal-detail">
+          <div class="gal-strip">${heroes.map(x => `
+            <button class="gal-thumb${isUnlocked(x.id) ? '' : ' locked'}" data-action="gal-hero" data-id="${x.id}" aria-pressed="${x === h}" style="--tint:${x.color}" title="${x.name}${isUnlocked(x.id) ? '' : '（未解放）'}">
+              <img src="${avatar(x.id)}" alt="${x.name}">
+            </button>`).join('')}</div>
+          <div class="gal-profile">
+            ${unlocked ? `<div class="gal-tags"><span>年齢：${p.age}</span><span>種族：${p.race}</span><span>身長：${p.height}</span></div>
+            <div class="gal-meta-grid">
+              <div><b>好きなもの</b>${p.likes}</div>
+              <div><b>苦手なもの</b>${p.dislikes}</div>
+            </div>` : ''}
+            <div class="gal-weapon"><strong>${icon(h.weapon)}${h.skill}</strong><em class="attack-tag">${h.attackTag}</em></div>
+            <ol class="gal-tiers">${h.tiers.map((text, i) => `<li${i === 3 ? ' class="awake"' : ''}><b>${i === 3 ? '覚醒' : 'Lv.' + (i + 1)}</b><span>${
+              i === 3 ? `<strong>${h.evolvedName}</strong>${text.replace('【覚醒】', '')}` : text}</span></li>`).join('')}</ol>
+            <p class="gal-leader"><b>先頭に立つと</b>【${h.leaderName}】${h.leaderDesc}</p>
           </div>
-          <div class="gal-detail">
-            <div class="gal-strip">${heroes.map((x, idx) => `
-              <button class="gal-thumb${isUnlocked(idx) ? '' : ' locked'}" data-action="gal-hero" data-id="${idx}" aria-pressed="${idx === galleryHero}" style="--tint:${x.color}" title="${x.name}${isUnlocked(idx) ? '' : '（未解放）'}">
-                <img src="${avatar(idx)}" alt="${x.name}">
-              </button>`).join('')}</div>
-            <div class="gal-profile">
-              ${unlocked ? `<div class="gal-tags">
-                <span>年齢：${p.age}</span><span>種族：${p.race}</span><span>身長：${p.height}</span>
-              </div>
-              <p class="gal-bio">${p.bio}</p>
-              <div class="gal-meta-grid">
-                <div><b>好きなもの</b>${p.likes}</div>
-                <div><b>苦手なもの</b>${p.dislikes}</div>
-                <div><b>武器 → 覚醒</b>${h.skill} → ${h.evolvedName}</div>
-                <div><b>先頭に立つと</b>【${h.leaderName}】${h.leaderDesc}</div>
-              </div>` : `<div class="gal-tags"><span>解放済み ${saved.unlockedHeroes.length} / ${heroes.length}人</span><span>攻撃：${h.attackTag}</span></div>
-              <p class="gal-bio">${h.name}は、まだ鎖につかまっています。戦いの中で助けると、主人公に選べるようになり、紹介と絆物語も読めます。</p>`}
+          <div class="gal-bond-box">
+            <div class="gal-bond-head">
+              <strong>${icon('heart')}${unlocked ? `絆ランク Lv.${rank} / 5` : '未解放'}</strong>
+              <span>${!unlocked ? '戦いの中で助けると、絆を深められる' : rank > 1 ? `ずっとつづく力：${bonus}` : 'いっしょに戦うと、絆が深まる'}</span>
             </div>
-            <div class="gal-bond-box">
-              <div class="gal-bond-head">
-                <strong>${icon('heart')}${unlocked ? `絆ランク Lv.${rank} / 5` : '未解放'}</strong>
-                <span>${!unlocked ? 'まずは、助けにいこう' : rank > 1 ? `ずっとつづく力：HP +${hpBonus} ／ 攻撃力 +${powBonus}%` : 'いっしょに戦う・話を読むと、絆が深まる'}</span>
-              </div>
-              <div class="gal-bond-bar"><i style="transform:scaleX(${unlocked ? ratio : 0})"></i></div>
-              <div class="gal-episodes">${eps.map((ep, idx) => {
-                const story = !ep.after || isCleared(h.id), open = unlocked && rank >= ep.rank && story;
-                const read = !!saved.readEpisodes[`bond-${h.id}-${ep.ep}`];
-                return `<button class="gal-ep${open ? '' : ' locked'}" data-action="play-bond" data-hero="${h.id}" data-ep="${idx}" ${open ? '' : 'disabled'}>
-                  <span class="ep-num">第${ep.ep}話</span>
-                  <div class="ep-info"><strong>${open ? ep.title : '？？？'}</strong><small>${!unlocked ? '助けると読める' : open ? ep.setting : !story ? `${h.name}の物語を、最後まで読むと読める` : `絆ランク Lv.${ep.rank} で読める`}</small></div>
-                  <span class="ep-state">${!open ? 'まだ' : read ? '既読' : 'NEW'}</span>
-                </button>`;
-              }).join('')}</div>
-            </div>
+            <div class="gal-bond-bar"><i style="transform:scaleX(${ratio})"></i></div>
+            <button class="gal-picture${drawn ? '' : ' locked'}" data-action="picture" data-id="${h.id}" ${drawn ? '' : 'disabled'}>
+              <img src="${picture(h.id)}" alt="">
+              <span>${drawn ? `${icon('full')}大きく見る` : `絆 Lv.${PICTURE_RANK} で、イラストが見られる`}</span>
+            </button>
           </div>
-        </div>`;
-    } else if (galleryTab === 'story') {
-      body.innerHTML = Archive.story(galleryHero, { isUnlocked, isCleared, routeOf, finale: saved.finale });
-    } else {
-      const pairList = [];
-      for (let a = 0; a < heroes.length; a++) {
-        for (let b = a + 1; b < heroes.length; b++) {
-          const bond = Bonds.get(a, b);
-          pairList.push({ a, b, bond, open: !!saved.bonds[bond.key] });
-        }
-      }
-      const unlockedCount = pairList.filter(x => x.open).length;
-      body.innerHTML = `
-        <p class="gal-note">ふたりの掛け合い　<b>${unlockedCount} / 36</b><br>主人公と、その夜いちばんに助けた相棒で朝をむかえると、読めるようになります</p>
-        <div class="gal-pairs">${pairList.map(({ a, b, bond, open }) => `
-          <div class="gal-pair${open ? ' open' : ''}">
-            <div class="gp-head">
-              <div class="gp-faces"><img src="${avatar(a)}" alt="${heroes[a].name}"><img src="${avatar(b)}" alt="${heroes[b].name}"></div>
-              <div><strong>${open ? bond.name : '？？？'}</strong><small>${heroes[a].name} × ${heroes[b].name}</small></div>
-            </div>
-            ${open ? `<div class="gp-lines">${bond.lines.map(l =>
-              `<p><b style="color:${heroes[l.id].color}">${heroes[l.id].name}</b>「${l.text}」</p>`
-            ).join('')}</div>` : `<p class="gp-locked">${heroes[a].name}と${heroes[b].name}で、朝をむかえると読める</p>`}
-          </div>`).join('')}</div>`;
-    }
+        </div>
+      </div>`;
   }
 
-  function openGallery(origin = 'title', heroId = null, tab = 'heroes') {
+  function openGallery(origin = 'title', heroId = null) {
     galleryOrigin = origin;
     if (Number.isInteger(heroId) && heroes[heroId]) galleryHero = heroId;
-    galleryTab = tab;
     navigate('gallery');
     renderGallery();
   }
 
-  // 図鑑からの読み返し。つづけて読むときは、「とじる」を押すまで次の章へ進む。
-  function readScenes(scenes, onRead) {
-    const list = scenes.filter(Boolean), scene = list.shift();
-    if (!scene) return;
-    Sounds.setMode('pause');
-    VN.play(scene, {
-      calm: saved.calm, replay: true,
-      onFinish(result) {
-        onRead?.(scene);
-        save();
-        if (!result.closed && list.length) { readScenes(list, onRead); return; }
-        Sounds.setMode(screen === 'battle' ? 'end' : 'menu');
-        if (screen === 'gallery') renderGallery();
-      }
-    });
-  }
-
-  function playBondEpisode(heroId, epIndex) {
-    readScenes([StoryData.buildBondScene(heroId, epIndex)], scene => {
-      if (saved.readEpisodes[scene.id]) return;
-      saved.readEpisodes[scene.id] = true;
-      addBondExp(heroId, 15);
-    });
-  }
-
-  function chapterScene(a, id, cast = routeOf(a).chapters[id]) {
-    if (!cast) return null;
-    const { partner, team, songs, decision: ending } = cast;
-    switch (id) {
-      case 'prologue': return StoryData.buildPrologue(a);
-      case 'rescue': return StoryData.buildRescue(a, partner, true);
-      case 'altar1': return StoryData.buildAltarStory(1, a, partner);
-      case 'altar2': return StoryData.buildAltarStory(2, a, partner);
-      case 'boss': return StoryData.buildBossScene(a, partner, team, songs);
-      default: return StoryData.buildEpilogue(a, partner, team, ending);
-    }
-  }
-
-  function playFinale(n, all) {
-    const scenes = StoryData.FINALE.chapters.map((_, i) => StoryData.buildFinale(i)).slice(n, all ? undefined : n + 1);
-    readScenes(scenes, scene => {
-      saved.finale = Math.max(saved.finale, Number(scene.id.split('-')[1]) + 1);
-    });
+  function openPicture(id) {
+    if (!heroes[id] || !isUnlocked(id) || bondRankOf(saved.bondExp[id]) < PICTURE_RANK) return;
+    dialog('picture', heroes[id].name, 'Illustration', `<img class="picture" src="${picture(id)}" alt="${heroes[id].name}のイラスト">`);
   }
 
   function refreshAudio() {
@@ -411,42 +289,40 @@
       slider('music', 'BGM 音量') + slider('effects', '効果音量') +
       check('mute', 'ミュート') + check('numbers', 'ダメージ数値を表示') +
       select('fxLevel', '仲間の攻撃演出', ['控えめ', '標準', 'くっきり']) +
-      check('storyEvents', '戦いのあいだに、物語の会話を流す') +
       check('autoBurst', '連携奥義を自動で発動する') + check('calm', '画面のゆれと演出をひかえめにする'));
   }
 
   function help() {
-    dialog('help', '朝までの遊び方', 'How to play', `<div class="how">
+    dialog('help', '遊び方', 'How to play', `<div class="how">
       ${icon('dash')}<p><b>矢印 / WASD / ドラッグ</b>で移動。攻撃は自動。赤い円が出たら逃げて、<b>Space</b>でダッシュ。<b>F</b>の奥義は、敵の弾も消せる。</p>
       ${icon('heart')}<p><b>地図（M）</b>で助けたい人を選び、緑の円の中で鎖を3本切る。助けた人はいっしょに戦ってくれて、<b>つぎから主人公に選べる</b>。</p>
-      ${icon('thread')}<p>1分たつと、町の時計が1時間すすむ。<b>1・4・7分</b>に仲間の枠がふえて、最大5人。<b>2・5・8分</b>に来る青い小鳥に3回追いつくと、宝箱と、小鳥に残った声が聞ける。</p>
-      ${icon('altar')}<p><b>3・6・9分</b>に来る鍵番を倒して、鍵をもらう。錠前は、<b>仲間とふたり</b>なら開けられる。三つ開けると、王さまが待っている。結界は、光の糸かダッシュで切れる。</p>
+      ${icon('thread')}<p><b>1・4・7分</b>に仲間の枠がふえて、最大5人。<b>2・5・8分</b>に青い小鳥が来る。3回追いつくと、宝箱がもらえる。</p>
+      ${icon('altar')}<p><b>3・6・9分</b>に来る鍵番を倒して、鍵をもらう。錠前は、<b>仲間とふたり</b>なら開けられる。三つ開けると<b>ボスのノクティス</b>が来る。倒せば勝ち。結界は、光の糸かダッシュで切れる。</p>
       ${icon('spread')}<p><b>Q 並走</b>は横にならんで守りが固い。<b>E 展開</b>は錠前や結界を囲む。<b>R 突撃</b>は速く、攻撃も速い。<b>Tab / 1〜5</b>で先頭を交代。</p>
-      ${icon('book')}<p>物語は、<b>主人公ごとにちがう</b>。最後に王さまへかける言葉で、結末は三つ。読んだ話は「物語・図鑑」で、いつでも読み返せる。</p>
-    </div><p class="hint">Esc・P で一時停止<br>カードと選択肢は 1〜3 のキーでも選べる<br><span>むずかしいときは、設定で「やさしい」に。</span><span>倒れても、立ち上がれる</span></p>`);
+      ${icon('crown')}<p>いっしょに戦うほど<b>絆</b>が深まって、ずっと強くなる。絆 Lv.${PICTURE_RANK} になると、図鑑でイラストが見られる。</p>
+    </div><p class="hint">Esc・P で一時停止<br>カードは 1〜3 のキーでも選べる<br><span>むずかしいときは、設定で「やさしい」に。</span><span>倒れても、立ち上がれる</span></p>`);
   }
 
   function records() {
-    const epRead = Object.keys(saved.readEpisodes).length;
+    const pictures = heroes.filter(h => isUnlocked(h.id) && bondRankOf(saved.bondExp[h.id]) >= PICTURE_RANK).length;
     dialog('records', '戦績', 'Battle Records', `<div class="metrics">
       <div>主人公<b>${saved.unlockedHeroes.length} / 9</b></div>
-      <div>出かけた<b>${saved.runs}</b></div>
-      <div>朝が来た<b>${saved.clears}</b></div>
-      <div>物語<b>${deliveries()} / 9</b></div>
-      <div>絆物語<b>${epRead} / 27</b></div>
+      <div>出撃<b>${saved.runs}</b></div>
+      <div>勝利<b>${saved.clears}</b></div>
+      <div>イラスト<b>${pictures} / 9</b></div>
     </div><div class="record-list">${saved.records.map((r, i) => `<div class="record">
       <img src="${avatar(i)}" alt="">
       <span class="record-name" style="--tint:${heroes[i].color}">${heroes[i].name}<small class="rec-lv">${isUnlocked(i) ? `絆Lv.${bondRankOf(saved.bondExp[i])}` : '未解放'}</small></span>
-      <div>${!isUnlocked(i) ? 'まだ助けていない' : r.plays ? `いちばん多く倒した数 ${r.best}<br>${r.time ? `いちばん早い朝 ${time(r.time)}` : r.wins ? '朝をむかえた（前の版）' : 'まだ朝をむかえていない'}` : '記録なし'}</div>
+      <div>${!isUnlocked(i) ? 'まだ助けていない' : r.plays ? `いちばん多く倒した数 ${r.best}<br>${r.time ? `いちばん早い勝利 ${time(r.time)}` : r.wins ? '勝利あり（前の版）' : 'まだ勝っていない'}` : '記録なし'}</div>
     </div>`).join('')}</div>`);
   }
 
   function metrics() {
     return `<div class="metrics">
-      <div>${battle.state === 'won' ? '朝までの時間' : 'かかった時間'}<b>${time(battle.time)}</b></div>
+      <div>${{ won: 'クリア時間', lost: '戦った時間' }[battle.state] || '経過時間'}<b>${time(battle.time)}</b></div>
       <div>倒した数<b>${battle.kills}</b></div>
       <div>最大コンボ<b>${battle.maxCombo}</b></div>
-      <div>いっしょの人数<b>${battle.squad.length}人</b></div>
+      <div>パーティ<b>${battle.squad.length}人</b></div>
     </div>`;
   }
 
@@ -477,14 +353,14 @@
   }
 
   function openMap() {
-    if (!battle || battle.state !== 'playing' || VN.active) return;
+    if (!battle || battle.state !== 'playing') return;
     const W = Battle.WORLD;
     const pos = o => `left:${50 + 50*o.x/W.x}%;top:${50 + 50*o.y/W.y}%`;
     const pin = (o, cls, name, char) => `<i class="pin ${cls}" title="${name}" style="${pos(o)}">${char}</i>`;
     const b = battle;
     const rescues = b.squad.length < 5 && !b.boss ? b.rescues.filter(r => !r.done) : [];
     const tracked = rescues.find(r => r.heroId === b.trackId);
-    const hint = b.boss ? '王さまの結界は、光の糸かダッシュで切れる' : b.squad.length >= 5 ? '仲間は5人。のこりの人の鎖も、朝になればほどける' :
+    const hint = b.boss ? 'ノクティスの結界は、光の糸かダッシュで切れる' : b.squad.length >= 5 ? 'パーティは5人でいっぱい。錠前を開けて、ボスを倒そう' :
       b.canRescue ? '助けたい人を選ぶと、矢印で案内します' : `仲間の枠は、つぎは ${[1,4,7].find(i => i > b.bell)} 分にふえる。先に行き先を選んでおけます`;
     const map = `<p class="map-hint">${hint}</p><div class="world-map">
       ${Battle.ZONES.map(z=>`<span class="map-zone" style="${pos(z)};--tint:${z.accent}">${z.name}</span>`).join('')}
@@ -500,9 +376,9 @@
       }).join('')}
       ${pin(b.player,'me','現在地','▲')}
     </div><p class="map-legend"><span>▲ 現在地</span><span>◆ 錠前 ${b.altarsCleared}/3</span><span>† ほこら</span><span>▣ 宝箱</span></p>
-    <div class="map-brief">${tracked ? `${heroes[tracked.heroId].name}へ案内中　／　${heroes[tracked.heroId].skill}（${heroes[tracked.heroId].attackTag}）${!isUnlocked(tracked.heroId) ? '　★助けると、主人公に選べる' : ''}` : `助けた人 ${b.squad.length-1}/4　　鍵 ${b.keys}　　小鳥の声 ${b.songs}/3`}</div>
-    <div class="actions"><div class="pair">${button('untrack','thread','自動案内','')}${button('resume','play','町へもどる','')}</div></div>`;
-    dialog('map','町の地図','Town Map',map);
+    <div class="map-brief">${tracked ? `${heroes[tracked.heroId].name}へ案内中　／　${heroes[tracked.heroId].skill}（${heroes[tracked.heroId].attackTag}）${!isUnlocked(tracked.heroId) ? '　★助けると、主人公に選べる' : ''}` : `助けた人 ${b.squad.length-1}/4　　鍵 ${b.keys}　　小鳥 ${b.songs}/3`}</div>
+    <div class="actions"><div class="pair">${button('untrack','thread','自動案内','')}${button('resume','play','もどる','')}</div></div>`;
+    dialog('map','地図','Map',map);
   }
 
   function pause() {
@@ -545,109 +421,54 @@
       <div class="actions">${button('skip-shrine', 'close', 'なにも頼まない')}</div>`);
   }
 
-  // 読みおえた物語と、つぎに読める物語。
-  function storyNote() {
-    const count = deliveries(), visit = StoryData.VISITS.find(v => v.hero === battle.heroId);
-    const got = newDelivery
-      ? `<p><span>${heroes[battle.heroId].name}の物語</span><span>『${StoryData.PROFILES[battle.heroId].title}』を、</span><span>読みおえました。</span></p>
-        <p class="delivery"><span>リタからの預けもの<b>「${visit.gift}」</b>が、</span><span>王さまにとどいた</span><i>${count} / 9</i></p>` : '';
-    if (finaleOpen()) {
-      return `<div class="story-note">${got}<p>九つの預けものが、ぜんぶとどきました。</p>
-        ${button('play-finale-all', 'book', `最終章『${StoryData.FINALE.title}』を読む`)}</div>`;
-    }
-    const next = nextReader();
-    if (next) {
-      return `<div class="story-note">${got}<button class="next-story" data-action="next-hero" data-id="${next.id}" style="--tint:${next.color}">
-        <img src="${avatar(next.id)}" alt=""><span><small>つぎは、${next.name}の物語</small><strong>『${StoryData.PROFILES[next.id].title}』</strong></span></button></div>`;
-    }
-    const waiting = heroes.filter(h => !isUnlocked(h.id)).map(h => h.name);
-    return got || waiting.length ? `<div class="story-note">${got}${waiting.length ? `<p>まだ助けていない人：${waiting.join('・')}<br>地図で選んで助けると、その人の物語が読めます。</p>` : ''}</div>` : '';
-  }
-
-  function showEndDialog(rankUps) {
+  function end() {
     const win = battle.state === 'won';
-    const bond = battle.partnerId == null ? null : Bonds.get(battle.heroId, battle.partnerId);
+    const record = saved.records[battle.heroId];
+    saved.runs++;
+    record.plays++;
+    record.best = Math.max(record.best, battle.kills);
+    if (win) {
+      saved.clears++;
+      record.wins++;
+      record.time = Math.min(record.time || Infinity, battle.time);
+    }
+    // いっしょに戦った全員の絆が深まる。知らせは、出撃したときのランクと比べて出す。
+    const team = battle.squad.map(m => m.heroId);
+    for (const id of team) {
+      addBondExp(id, (win ? (id === battle.heroId ? 45 : 35) : 18) + Math.min(20, Math.floor(battle.kills / 15)));
+    }
+    const rankUps = team.filter(id => bondRankOf(saved.bondExp[id]) > startRanks[id]);
+    const drawn = rankUps.filter(id => startRanks[id] < PICTURE_RANK);
+    save();
+
     const squadSprites = battle.squad.map(m =>
       `<img class="result-art" src="${spritePic(m.heroId)}" alt="${heroes[m.heroId].name}">`
     ).join('');
+    const names = (ids, more = () => '') => ids.map((id, i) =>
+      `<i>${heroes[id].name}${more(id)}${i < ids.length - 1 ? '・' : ''}</i>`).join('');
     const unlockNote = newUnlocks.length
-      ? `<p class="unlock-note">${icon('swords')}${newUnlocks.map(id => heroes[id].name).join('・')}を、主人公に選べるようになりました！</p>`
-      : '';
+      ? `<p class="unlock-note">${icon('swords')}<span>${names(newUnlocks)}を、主人公に選べるようになりました！</span></p>` : '';
     const rankNote = rankUps.length
-      ? `<p class="rank-up-note">${icon('heart')}<span>絆が深まった：${rankUps.map(id => `<i>${heroes[id].name}（Lv.${bondRankOf(saved.bondExp[id])}）</i>`).join('・')}</span></p>`
-      : '';
-    const banter = win && bond ? `<div class="banter">
-      <div class="banter-title">${icon('thread')}${bond.name}</div>
-      ${bond.lines.map(line => `<div class="line">
-        <img src="${avatar(line.id)}" alt="">
-        <div><b style="color:${heroes[line.id].color}">${heroes[line.id].name}</b><p>${line.text}</p></div>
-      </div>`).join('')}
-    </div>` : '';
+      ? `<p class="rank-up-note">${icon('heart')}<span>絆が深まった：${names(rankUps, id => `（Lv.${bondRankOf(saved.bondExp[id])}）`)}</span></p>` : '';
+    const drawnNote = drawn.length
+      ? `<p class="unlock-note">${icon('full')}<span>${names(drawn)}のイラストが、図鑑で見られます</span></p>` : '';
     const hint = battle.squad.length < 2 ? '鎖は1本ずつ切れる。赤い円が見えたら、緑の円の外へ逃げても大丈夫。'
       : battle.boss ? '結界は、「展開」の光の糸か、ダッシュで切れる。奥義で、敵の弾を消そう。'
       : 'HPがへったら、地図の「†」のほこらへ。「ひとやすみ」で、HPが40%もどる。';
-    dialog(battle.state, win ? '朝が、来ました' : '今夜は、ここまで', win ? 'Good Morning' : 'Good Night',
+    dialog(battle.state, win ? 'ボスを倒した！' : 'ゲームオーバー', win ? 'Victory' : 'Defeat',
       `<div class="result-duo">${squadSprites}</div>
-      ${win ? storyNote() : ''}${metrics()}${unlockNote}${rankNote}${win ? '' : `<p class="loss-note">${hint}</p>`}
-      ${banter}${performanceList()}${buildRelicsHtml()}<div class="actions">
-      ${button('retry', 'retry', 'もう一度、出かける', 'primary')}
-      ${win ? '' : button('retry-easy', 'heart', 'やさしくして、もう一度') + '<p class="easy-note">倒れても立ち上がれるので、物語を最後まで読めます</p>'}
-      <div class="pair">${button('gallery', 'heart', '物語・図鑑', '')}${button('heroes', 'swords', '主人公選択', '')}</div>
+      ${metrics()}${unlockNote}${rankNote}${drawnNote}${win ? '' : `<p class="loss-note">${hint}</p>`}
+      ${performanceList()}${buildRelicsHtml()}<div class="actions">
+      ${button('retry', 'retry', 'もう一度', 'primary')}
+      ${win ? '' : button('retry-easy', 'heart', 'やさしくして、もう一度') + '<p class="easy-note">受けるダメージが半分になり、倒れても立ち上がれます</p>'}
+      <div class="pair">${button('gallery', 'heart', 'キャラクター', '')}${button('heroes', 'swords', '主人公選択', '')}</div>
       ${button('title', 'home', 'タイトルへ')}</div>`);
-  }
-
-  function end() {
-    const win = battle.state === 'won';
-    const pairIds = [battle.heroId, battle.partnerId];
-    saved.runs++;
-    if (win) saved.clears++;
-    {
-      const r = saved.records[battle.heroId];
-      r.plays++;
-      r.best = Math.max(r.best, battle.kills);
-      if (win) {
-        r.wins++;
-        r.time = Math.min(r.time || Infinity, battle.time);
-      }
-    }
-    const bond = battle.partnerId == null ? null : Bonds.get(battle.heroId, battle.partnerId);
-    newDelivery = win && !isCleared(battle.heroId);
-    if (win) {
-      decision ||= 'release';
-      rememberChapter('epilogue');
-      routeOf(battle.heroId).endings[decision] = runCast();
-    }
-    if (win && bond) {
-      const prevBond = saved.bonds[bond.key];
-      saved.bonds[bond.key] = {
-        wins: (prevBond?.wins || 0) + 1,
-        time: Math.min(prevBond?.time || Infinity, battle.time)
-      };
-    }
-    // Award Bond EXP to every heroine in the active squad!
-    const rankUps = [];
-    const perkBonus = runPerk === 'bond' ? 20 : 0;
-    for (const m of battle.squad) {
-      const gain = (win ? (pairIds.includes(m.heroId) ? 45 : 35) : 18) + Math.min(20, Math.floor(battle.kills / 15)) + perkBonus;
-      if (addBondExp(m.heroId, gain)) rankUps.push(m.heroId);
-    }
-    save();
-
-    if (win && saved.storyEvents) {
-      clearMovement();
-      VN.play(chapterScene(battle.heroId, 'epilogue'), {
-        calm: saved.calm,
-        onFinish() { showEndDialog(rankUps); }
-      });
-    } else {
-      showEndDialog(rankUps);
-    }
   }
 
   function dialog(view, title, en, content) {
     if (!modal) returnFocus = document.activeElement;
     modal = panel.dataset.view = view;
-    const canClose = ['options', 'help', 'records', 'pause', 'map'].includes(view);
+    const canClose = ['options', 'help', 'records', 'pause', 'map', 'picture'].includes(view);
     panel.innerHTML = `${canClose ? '<button data-action="close" class="dismiss" data-icon="close" aria-label="閉じる"></button>' : ''}
       <h2 id="heading"><small>${en}</small><span class="decorated">${title}</span></h2>${content}`;
     decorate(panel);
@@ -737,25 +558,18 @@
     hud.notice.classList.add('show');
   }
 
-  const KING = { name: 'ノクティス', color: '#d3b4ff', face: 'assets/portrait-noctis.webp' };
   function showChatter(who, text, seconds = 4.2) {
-    const h = who === 'boss' ? KING : heroes[who];
+    const h = heroes[who];
     if (!h || !text) return;
     if (battle.time < rescueUntil) return;
     hud.chatter.hidden = false;
     hud.chatter.style.setProperty('--tint', h.color);
-    hud.chatter.querySelector('img').src = h.face ? assetPath(h.face) : avatar(who);
+    hud.chatter.querySelector('img').src = avatar(who);
     hud.chatter.querySelector('b').textContent = h.name;
     hud.chatter.querySelector('b').style.color = h.color;
     hud.chatter.querySelector('p').textContent = text;
     chatterUntil = battle.time + seconds;
     hud.chatter.classList.add('show');
-  }
-
-  // 王さまが問いかけ、すこし置いて、主人公が答える。
-  function exchange(question, who, reply) {
-    showChatter('boss', question, 3);
-    answer = { at: battle.time + 3, who, reply };
   }
 
   function showRescueBanner(info, unlockedNow = false) {
@@ -770,39 +584,45 @@
     hud.rescueBanner.classList.add('show');
   }
 
-  function triggerFinisher() {
-    if (saved.calm || battle.state === 'won' || !battle.partner) return;
-    const leadId = battle.player.heroId, partnerId = battle.partner.heroId;
-    const bond = Bonds.get(leadId, partnerId);
-    if (seenFinishers.has(bond.key)) {
-      if (noticeUntil <= battle.time) notify(bond.name, 1.35);
-      return;
-    }
-    seenFinishers.add(bond.key);
+  // 二人の顔がならぶ切り抜き。連携奥義とボスの登場で使う。
+  function cutIn(kind, left, right, title) {
+    if (saved.calm) return;
     hud.finisher.classList.remove('active');
     void hud.finisher.offsetWidth;
-    hud.finisherImgs[0].src = heroPic(leadId);
-    hud.finisherImgs[1].src = heroPic(partnerId);
-    hud.finisherText.innerHTML = `<b>連携奥義</b>${bond.name}`;
-    hud.finisher.style.setProperty('--lead', heroes[leadId].color);
-    hud.finisher.style.setProperty('--partner', heroes[partnerId].color);
+    hud.finisher.dataset.kind = kind;
+    [left, right].forEach((side, i) => {
+      hud.finisherImgs[i].src = side.pic;
+      hud.finisherImgs[i].style.setProperty('--face', side.face + '%');
+    });
+    hud.finisherText.innerHTML = title;
+    hud.finisher.style.setProperty('--lead', left.color);
+    hud.finisher.style.setProperty('--partner', right.color);
     slowUntil = performance.now() + 420;
     hud.finisher.classList.add('active');
   }
+  const faceOf = id => ({ pic: heroPic(id), face: Cast[id].face, color: heroes[id].color });
+  const bossFace = { pic: assetPath('assets/portrait-noctis.webp'), face: 27, color: '#8f2bd6' };
+
+  // おなじ二人の切り抜きは、一回の戦いで一度だけ。
+  function triggerFinisher() {
+    if (battle.state === 'won' || !battle.partner) return;
+    const pair = [battle.player.heroId, battle.partner.heroId], key = pair.slice().sort().join('-');
+    if (seenFinishers.has(key)) return;
+    seenFinishers.add(key);
+    cutIn('duo', ...pair.map(faceOf), `<b>連携奥義</b>${heroes[pair[0]].name} × ${heroes[pair[1]].name}`);
+  }
   hud.finisher.addEventListener('animationend', e => e.currentTarget.classList.remove('active'));
 
-  function launchBattle(perk = null) {
-    runPerk = perk;
-    decision = answer = null;
-    newDelivery = false;
+  function start() {
+    if (screen === 'heroes' && !isUnlocked(previewHero)) return;
     newUnlocks = [];
-    pendingScenes.length = 0;
     seenFinishers.clear();
     battle = new Battle(saved.lead);
     battle.autoBurst = saved.autoBurst;
     battle.easy = saved.easy;
-    battle.applyStoryBonus(saved.bondExp.map(bondRankOf), perk);
-    rememberChapter('prologue');
+    startRanks = saved.bondExp.map(bondRankOf);
+    battle.applyBonds(startRanks);
+    endAt = 0;
     lastHit = -1;
     slowUntil = 0;
     noticeUntil = rescueUntil = chatterUntil = 0;
@@ -818,23 +638,8 @@
     navigate('battle');
     Renderer.resetCamera(battle);
     Sounds.play('start');
-    notify('夜八時四十分　まずは、だれかを助けにいこう', 3.6);
+    notify('鎖につかまった仲間を、助けにいこう', 3.6);
     draw();
-  }
-
-  function start(skipPrologue = false) {
-    if (!skipPrologue && screen === 'heroes' && !isUnlocked(previewHero)) return;
-    if (!isUnlocked(saved.lead)) saved.lead = 0;
-    if (!skipPrologue && saved.storyEvents) {
-      const a = saved.lead;
-      clearMovement();
-      VN.play(StoryData.buildPrologue(a), {
-        calm: saved.calm,
-        onFinish(res) { launchBattle(res?.perk || null); }
-      });
-      return;
-    }
-    launchBattle(skipPrologue ? runPerk : null);
   }
 
   function getMoveInput() {
@@ -846,13 +651,13 @@
   }
 
   function doDash() {
-    if (modal || VN.active || !battle) return;
+    if (modal || !battle) return;
     const [dx, dy] = getMoveInput();
     if (battle.dash(dx, dy)) draw();
   }
 
   function doBurst() {
-    if (modal || VN.active || !battle) return;
+    if (modal || !battle) return;
     if (battle.burst()) draw();
   }
 
@@ -874,9 +679,6 @@
     hideModal();
     draw();
   }
-
-  // 一分で、町の時計が一時間すすむ。鐘が九つ鳴ると、朝の五時。
-  const HOURS = ['夜八時四十分', '夜九時', '夜十時', '夜十一時', '夜の十二時', '夜中の一時', '夜中の二時', '夜中の三時', '朝の四時', '朝の五時'];
 
   function updateHudState() {
     const write = (el, val) => { if (el.textContent !== String(val)) el.textContent = val; };
@@ -901,7 +703,7 @@
       : `${leadHero.name}　${leadHero.skill}　／　${leadHero.leaderName}`);
     hud.auraLine.classList.toggle('od', battle.overdrive > 0);
 
-    write(hud.zone, battle.boss ? `塔の下　・　結界 ${battle.boss.phase} / 3` : `${battle.zone.name}　・　${HOURS[battle.bell]}`);
+    write(hud.zone, battle.boss ? `ボス戦　・　結界 ${battle.boss.phase} / 3` : battle.zone.name);
     const boss = battle.boss, guard = battle.guard, focus = battle.focus;
     const bossBar = boss || guard;
     const shielded = boss && boss.shield > 0;
@@ -926,7 +728,7 @@
       hud.channelFill.style.transform = `scaleX(${focus.progress})`;
     }
     if (boss) {
-      write(hud.stage, shielded ? '王さまの結界を破る' : 'ノクティス　' + (boss.pattern || ''));
+      write(hud.stage, shielded ? 'ノクティスの結界を破る' : 'ノクティス　' + (boss.pattern || ''));
     } else if (guard) {
       write(hud.stage,'鍵番を倒して、鍵をもらう');
     } else if (battle.escort && !focus) {
@@ -951,7 +753,7 @@
     };
     hud.instructions.hidden = true;
     if (shielded) {
-      guide(battle.partner ? '「展開」で、王さまを光の糸にはさむ' : 'ダッシュで結界を切る', '王さまに向かってダッシュしても、結界はけずれる');
+      guide(battle.partner ? '「展開」で、ノクティスを光の糸にはさむ' : 'ダッシュで結界を切る', 'ノクティスに向かってダッシュしても、結界はけずれる');
     } else if (rescue) {
       const guardAlive = focus.guard?.hp > 0;
       const hit = focus.hurtUntil > battle.time;
@@ -1014,33 +816,20 @@
 
     if (battle.time > noticeUntil && hud.notice.classList.contains('show')) hud.notice.classList.remove('show');
     if (battle.time > rescueUntil && hud.rescueBanner.classList.contains('show')) hud.rescueBanner.classList.remove('show');
-    if (answer && battle.time >= answer.at) {
-      showChatter(answer.who, answer.reply, 4.6);
-      answer = null;
-    }
     if (battle.time > chatterUntil && hud.chatter.classList.contains('show')) hud.chatter.classList.remove('show');
   }
 
   function act(action, i, el) {
     if (!['dash', 'burst'].includes(action)) {
-      Sounds.play(['select', 'demo', 'mode', 'formation', 'leader', 'gal-hero', 'gal-tab'].includes(action) ? 'select' : 'click');
+      Sounds.play(['select', 'demo', 'mode', 'formation', 'leader', 'gal-hero'].includes(action) ? 'select' : 'click');
     }
     switch (action) {
       case 'heroes': case 'title': navigate(action); break;
-      case 'gallery': openGallery(screen === 'battle' ? 'title' : screen, saved.lead, 'story'); break;
-      case 'profile': openGallery('heroes', previewHero, 'heroes'); break;
+      case 'gallery': openGallery(screen === 'battle' ? 'title' : screen, saved.lead); break;
+      case 'profile': openGallery('heroes', previewHero); break;
       case 'gallery-back': navigate(galleryOrigin); break;
-      case 'gal-tab': galleryTab = el?.dataset.tab || 'heroes'; renderGallery(); break;
       case 'gal-hero': galleryHero = i; renderGallery(); break;
-      case 'play-bond': playBondEpisode(Number(el.dataset.hero), Number(el.dataset.ep)); break;
-      case 'play-main': readScenes([chapterScene(galleryHero, el.dataset.chapter)]); break;
-      case 'play-route': readScenes(StoryData.CHAPTERS.map(c => chapterScene(galleryHero, c.id))); break;
-      case 'play-meet': readScenes([StoryData.buildRescue(galleryHero, i, routeOf(galleryHero).met[i] === 'first')]); break;
-      case 'play-bird': readScenes([StoryData.buildSong(galleryHero, i)]); break;
-      case 'ending': readScenes([chapterScene(galleryHero, 'epilogue', routeOf(galleryHero).endings[el.dataset.ending])]); break;
-      case 'play-finale': playFinale(i, !!el.dataset.all); break;
-      case 'play-finale-all': playFinale(0, true); break;
-      case 'next-hero': navigate('heroes'); selectHero(i); break;
+      case 'picture': openPicture(i); break;
       case 'demo': demoLv = i === 4 ? 4 : 1; renderFormation(); break;
       case 'mode': setEasy(i === 1); break;
       case 'map': openMap(); break;
@@ -1054,9 +843,8 @@
         break;
       case 'untrack': if (battle) { battle.trackId = null; hideModal(); draw(); } break;
       case 'select': selectHero(i); break;
-      case 'start': start(false); break;
-      case 'retry': start(true); break;
-      case 'retry-easy': setEasy(true); start(true); break;
+      case 'start': case 'retry': start(); break;
+      case 'retry-easy': setEasy(true); start(); break;
       case 'dash': doDash(); break;
       case 'burst': doBurst(); break;
       case 'formation': if (battle && el?.dataset.mode) { battle.setFormation(el.dataset.mode); draw(); } break;
@@ -1087,7 +875,7 @@
   // Battle HUD tactical controls trigger immediately on pointerdown for zero-latency touch & mouse feel.
   const instantActions = new Set(['formation', 'dash', 'burst', 'leader']);
   $('#hud').addEventListener('pointerdown', e => {
-    if (VN.active || modal || e.button !== 0) return;
+    if (modal || e.button !== 0) return;
     const target = e.target.closest('button[data-action]');
     if (!target || !instantActions.has(target.dataset.action)) return;
     e.preventDefault();
@@ -1096,7 +884,6 @@
   });
 
   game.addEventListener('click', e => {
-    if (VN.active) return;
     const target = e.target.closest('button[data-action]');
     if (target) {
       if (e.detail > 0 && instantActions.has(target.dataset.action)) return;
@@ -1106,10 +893,6 @@
   addEventListener('pointerdown', Sounds.unlock, { capture: true });
   addEventListener('keydown', e => {
     Sounds.unlock();
-    if (VN.active) {
-      VN.handleKey(e);
-      return;
-    }
     const code = e.code;
     const digit = Number(e.key) - 1;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1158,7 +941,7 @@
         if (isUnlocked(previewHero)) act('demo', demoLv === 1 ? 4 : 1);
       } else if (code === 'Enter' && (!e.target.closest('button') || e.target.matches('.hero, .member'))) {
         e.preventDefault();
-        if (isUnlocked(previewHero)) start(false);
+        start();
       }
     } else if (code === 'Enter' && !e.target.closest('button')) act('heroes');
   });
@@ -1171,7 +954,7 @@
     hud.stick.hidden = true;
   }
   field.addEventListener('pointerdown', e => {
-    if (modal || VN.active || stick || e.button !== 0) return;
+    if (modal || stick || e.button !== 0) return;
     field.setPointerCapture(e.pointerId);
     stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
     hud.stick.style.left = e.clientX + 'px';
@@ -1198,8 +981,7 @@
   field.addEventListener('lostpointercapture', releaseStick);
   function autoPause() {
     clearMovement();
-    if (screen === 'battle' && !modal && !VN.active) pause();
-    if (VN.active) VN.suspendAuto?.();
+    if (screen === 'battle' && !modal) pause();
   }
   addEventListener('blur', autoPause);
   document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); });
@@ -1212,57 +994,19 @@
   addEventListener('resize', resize);
   resize();
 
-  function handleZoneChatter(zoneId) {
-    for (const m of battle.squad) {
-      const line = StoryData.PROFILES[m.heroId].zones[zoneId];
-      if (line) { showChatter(m.heroId, line, 4.4); return; }
-    }
-  }
-
-  function runCast() {
-    return { partner: battle.partnerId, songs: battle.songs, team: battle.squad.map(m => m.heroId), decision };
-  }
-
-  function rememberChapter(id) {
-    routeOf(battle.heroId).chapters[id] = runCast();
-    save();
-  }
-
-  function enqueue(scene, after) {
-    if (saved.storyEvents && scene) pendingScenes.push({scene, after});
-  }
-
-  function nextScene() {
-    if (!pendingScenes.length || VN.active) return;
-    const {scene, after} = pendingScenes.shift();
-    clearMovement();
-    Sounds.setMode('pause');
-    VN.play(scene, {
-      calm: saved.calm,
-      onFinish(result) {
-        after?.(result);
-        prev = performance.now();
-        Sounds.setMode('battle');
-        nextScene();
-      }
-    });
-  }
-
   function handleBattleEvent(event) {
     Sounds.play(event);
-    const b = battle, a = b.heroId;
+    const b = battle, lead = b.player.heroId;
     switch (event) {
       case 'hurt': lastHit = b.time; break;
       case 'burst': triggerFinisher(); break;
       case 'rise': {
         notify('もう一度、立ち上がった　HPがもどった', 2.6);
-        if (answer) break; // 王さまとの問答は、とちゅうで切らない
         // 一度めは自分で起きる。二度めは、仲間が手を貸す。
-        const lead = b.player.heroId, mates = b.squad.filter(m => m !== b.player);
+        const mates = b.squad.filter(m => m !== b.player);
         const helper = b.falls % 2 === 0 ? mates[(b.falls / 2 - 1) % mates.length]?.heroId : null;
-        if (helper != null) showChatter(helper, StoryData.PROFILES[helper].lend);
-        else if (b.boss) exchange('……けがは、ないか。', lead, StoryData.PROFILES[lead].rise);
-        else showChatter(lead, StoryData.PROFILES[lead].rise);
+        if (helper != null) showChatter(helper, Cast[helper].lend);
+        else showChatter(lead, Cast[lead].rise);
         break;
       }
       case 'rescue': {
@@ -1270,80 +1014,57 @@
         const unlockedNow = unlockHero(info.heroId);
         addBondExp(info.heroId, 15);
         b.trackId = null;
-        const first = b.squad.length === 2, route = routeOf(a);
-        if (route.met[info.heroId] !== 'first') route.met[info.heroId] = first ? 'first' : 'later';
-        if (first) rememberChapter('rescue');
-        else save();
-        enqueue(StoryData.buildRescue(a, info.heroId, first));
         showRescueBanner(info, unlockedNow);
         break;
       }
-      case 'zone': if (b.lastZoneEntered) handleZoneChatter(b.lastZoneEntered); break;
       case 'awaken': {
         const id = b.lastAwaken;
-        showChatter(id, StoryData.PROFILES[id].awaken, 3.8);
+        showChatter(id, Cast[id].awaken, 3.8);
         notify(`${heroes[id].name}　覚醒「${heroes[id].evolvedName}」`, 2.4);
         break;
       }
       case 'raid': notify(`${b.lastRaid}が来た　囲まれないように`, 2.4); break;
       case 'bell':
-        if (b.bell % 3 === 1) notify(`${HOURS[b.bell]}　もうひとり、助けられる`);
+        if (b.bell % 3 === 1) notify('仲間の枠がふえた　もうひとり、助けられる');
         break;
       case 'chain': if (b.focus?.chains === 1) notify('鎖が1本切れた　円の外に出ても、切れたまま', 2); break;
       case 'jailer': notify('番兵が来た　倒すまで、最後の鎖は切れない'); break;
-      case 'bird': notify('青い小鳥だ　3回追いつくと、残っている声が聞ける', 3.5); break;
-      case 'flew': notify('小鳥は、塔のほうへ飛んでいった', 2); break;
-      case 'song':
-        routeOf(a).songs = Math.max(routeOf(a).songs, b.songs);
-        save();
-        enqueue(StoryData.buildSong(a, b.songs - 1));
-        notify(`小鳥の声　${b.songs} / 3　宝箱がある`);
-        break;
+      case 'bird': notify('青い小鳥だ　3回追いつくと、宝箱がもらえる', 3.5); break;
+      case 'flew': notify('小鳥は、飛んでいってしまった', 2); break;
+      case 'song': notify('小鳥に追いついた！　宝箱がある'); break;
       case 'miniboss': notify(`鍵番の「${b.lastMiniboss}」が来た`, 2.6); break;
       case 'key': notify(b.squad.length > 1 ? '鍵を手に入れた　錠前を、ひとつ開けられる' : '鍵を手に入れた　錠前は、ふたりいれば開けられる', 3); break;
-      case 'seal': {
-        const n = b.altarsCleared;
-        if (n === 1 || n === 2) {
-          rememberChapter('altar' + n);
-          enqueue(StoryData.buildAltarStory(n, a, b.partnerId));
-          notify(`錠前が開いた　${b.lastAltar.reward}`, 2.8);
-        }
+      case 'seal': if (!b.boss) notify(`錠前が開いた　${b.lastAltar.reward}`, 2.8); break;
+      case 'boss':
+        cutIn('boss', faceOf(lead), bossFace, '<b>ボス登場</b>ノクティス');
+        showChatter(lead, Cast[lead].boss, 4.6);
+        notify('結界を破って、ノクティスを倒そう', 3);
         break;
-      }
-      case 'boss': {
-        rememberChapter('boss');
-        enqueue(StoryData.buildBossScene(a, b.partnerId, b.squad.map(m => m.heroId), b.songs), result => {
-          decision = result.flag || 'release';
-          showChatter(a, StoryData.PROFILES[a].boss, 4.6);
-        });
-        notify('王さまを、止めよう', 3);
-        break;
-      }
-      case 'phase':
-        notify(b.boss.phase === 2 ? 'ふたつめの結界' : 'さいごの結界', 3);
-        exchange(b.boss.phase === 2 ? '雷が落ちたら、どうする……！' : '……帰ってくると、約束できるのか。', a, StoryData.PROFILES[a].phase[b.boss.phase - 2]);
-        break;
-      case 'break': notify('結界が割れた　いまなら、とどく', 2); break;
+      case 'phase': notify(b.boss.phase === 2 ? 'ふたつめの結界' : 'さいごの結界', 3); break;
+      case 'break': notify('結界が割れた　いまのうちに攻撃！', 2); break;
+      case 'won': notify('ノクティスを倒した！'); break;
     }
   }
 
   function frame(now) {
     const dt = Math.min(.1, (now - prev) / 1000);
     prev = now;
-    if (battle && !modal && !VN.active) {
+    if (battle && !modal) {
       const [dx, dy] = getMoveInput();
       battle.step(now < slowUntil ? dt * .28 : dt, dx, dy);
       for (const event of battle.events.splice(0)) handleBattleEvent(event);
       draw();
-      if (battle.state !== 'lost' && battle.state !== 'won') nextScene();
-      if (!VN.active) {
-        if (battle.state === 'choice') openChoiceModal();
-        else if (battle.state === 'shrine') openShrineModal();
-        else if (battle.state === 'won' || battle.state === 'lost') end();
+      if (battle.state === 'choice') openChoiceModal();
+      else if (battle.state === 'shrine') openShrineModal();
+      else if (battle.state !== 'playing') {
+        // 決着がついたら、最後の一撃を見せてから結果を出す。
+        endAt ||= now + (battle.state === 'won' ? 1700 : 700);
+        battle.settle(dt);
+        if (now >= endAt) end();
       }
     } else if (!battle && now - lastPaint > 32) {
       Renderer.petals(now / 1000, saved.calm);
-      if (screen === 'heroes' && !VN.active && isUnlocked(previewHero)) Renderer.showcase(demoCanvas, previewHero, demoLv, now, saved.calm);
+      if (screen === 'heroes' && isUnlocked(previewHero)) Renderer.showcase(demoCanvas, previewHero, demoLv, now, saved.calm);
       lastPaint = now;
     }
     requestAnimationFrame(frame);

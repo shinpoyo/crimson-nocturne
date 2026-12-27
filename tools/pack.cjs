@@ -5,7 +5,7 @@ const path = require('node:path');
 process.chdir(path.resolve(__dirname, '..'));
 
 const types = { '.webp':'image/webp', '.png':'image/png', '.mp3':'audio/mpeg', '.woff2':'font/woff2' };
-const read = file => fs.readFileSync(file, 'utf8');
+const read = file => fs.readFileSync(file.split('?')[0], 'utf8');
 const data = file => 'data:' + types[path.extname(file)] + ';base64,' + fs.readFileSync(file).toString('base64');
 const sheets = [], scripts = [];
 let html = read('index.html')

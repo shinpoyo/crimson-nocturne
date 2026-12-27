@@ -65,10 +65,10 @@
     constructor(heroId = 0, seed = Math.floor(Math.random() * 4294967296)) {
       if (!Number.isInteger(heroId) || !HEROES[heroId]) throw new RangeError('出撃するヒロインを選んでください');
       this.heroId = heroId;
-      this.partnerId = null; // First successful rescue determines the ending pair.
       this.seed = seed;
       this.random = randomStream(seed);
       this.state = 'playing';
+      this.settled = 0;
       this.time = this.ticks = this.accumulator = 0;
       this.kills = this.bursts = this.charge = 0;
       this.level = 1;
@@ -119,7 +119,6 @@
       this.watchBuff = 0;
       this.frenzyTimer = 0;
       this.bloodBonus = 0;
-      this.perkSpeed = 1;
       this.autoBurst = false;
       this.easy = false; // 途中で切りかえてもいい
       this.falls = 0;
@@ -135,9 +134,7 @@
       this.activeShrine = null;
       this.lastRescue = null;
       this.lastAwaken = null;
-      this.lastZoneEntered = null;
       this.lastMiniboss = '';
-      this.visitedZones = new Set([ZONES[0].id]);
 
       // World objects & combat entities
       this.enemies = [];
@@ -191,7 +188,7 @@
       const mimiAura = this.player.heroId === 4 ? 1.16 : 1;
       const compass = 1 + this.relics.compass * 0.07;
       const od = this.overdrive > 0 ? 1.15 : 1;
-      return base * form * mimiAura * compass * od * this.perkSpeed;
+      return base * form * mimiAura * compass * od;
     }
     get haste() {
       const form = FORMATIONS[this.formation].hasteMul;
@@ -290,18 +287,10 @@
       }
     }
 
-    applyStoryBonus(bondRanks = [], perk = null) {
+    // 絆ランクのぶんだけ、HPと攻撃力が上がる。あとから助けた人のぶんは、加わったときに足す。
+    applyBonds(bondRanks = []) {
       this.ranks = bondRanks.slice();
       this._applyRank(this.heroId);
-      if (perk === 'hp') {
-        this.maxHp += 20;
-        this.hp += 20;
-      } else if (perk === 'power') {
-        this.bloodBonus += 0.08;
-        this.charge = Math.min(1, this.charge + 0.25);
-      } else if (perk === 'bond') {
-        this.perkSpeed = 1.07;
-      }
     }
 
     _applyRank(id) {
@@ -409,6 +398,26 @@
       if (this.state !== 'playing') this.accumulator = 0;
     }
 
+    // 決着のあと、最後の演出だけを動かす。時間と記録は、止まったまま。
+    settle(seconds) {
+      const { boss } = this;
+      if (this.state === 'won' && !this.settled) {
+        for (const e of this.enemies) if (e !== boss) this._effect('death', e, e.r * 1.4, 0.45);
+        this.effects = this.effects.filter(fx => fx.type !== 'warning');
+        this.enemies = [boss];
+        this.shots = [];
+        boss.flash = 1;
+        this._effect('seal', boss, 300, 0.8, { color: '#ff6f9c' });
+      } else if (this.state === 'won' && this.enemies.length && this.settled > 0.45) {
+        this.enemies = [];
+        this._effect('blast', boss, 250, 0.7, { color: '#ff8fb4' });
+        this._effect('seal', boss, 520, 1.05, { color: '#ffd98a' });
+      }
+      this.settled += Math.max(seconds, DT);
+      for (const fx of this.effects) fx.life = Math.max(0, fx.life - seconds);
+      this.effects = this.effects.filter(fx => fx.life > 0);
+    }
+
     _tick(dx, dy) {
       this.time = ++this.ticks / HZ;
       this.invuln = countdown(this.invuln);
@@ -491,11 +500,6 @@
       }
 
       this.zone = this.currentZone;
-      if (!this.visitedZones.has(this.zone.id)) {
-        this.visitedZones.add(this.zone.id);
-        this.lastZoneEntered = this.zone.id;
-        this._sound('zone');
-      }
       this._moveFollowers();
       this._updateLinks();
       this._ageEffects();
@@ -830,10 +834,7 @@
       r.active = false;
       this.focus = null;
       const h = HEROES[r.heroId];
-      if (this.partnerId == null) {
-        this.partnerId = h.id;
-        this.firstRescueTime = this.time;
-      }
+      this.firstRescueTime ??= this.time;
       const member = createMember(h.id, r.x, r.y);
       if (this.bell >= 6) member.weaponLv = 2;
       this.squad.push(member);
@@ -1805,7 +1806,7 @@
       while (cards.length < 3) {
         cards.push({
           kind: 'blessing', icon: 'crown', color: '#ffd875', rarity: 'rare',
-          badge: '声援', name: 'みんなの「せーの」',
+          badge: '応援', name: 'みんなの声援',
           description: '全員の攻撃力 +15%、HPを50回復'
         });
       }

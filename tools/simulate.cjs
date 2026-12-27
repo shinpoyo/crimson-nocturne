@@ -1,6 +1,6 @@
 'use strict';
 // Exercise the exact fixed-step game with ordinary inputs. No direct edits to HP,
-// positions, spawn times, rescue progress, or equipment. Time excludes dialogues.
+// positions, spawn times, rescue progress, or equipment.
 require('../src/data.js');
 require('../src/battle.js');
 require('./controller.js');

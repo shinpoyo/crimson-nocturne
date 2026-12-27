@@ -897,17 +897,21 @@
       const dd = f => (f.x-here.x)**2 + (f.y-here.y)**2;
       return !best || dd(o) < dd(best) ? o : best;
     },null);
-    const add = (p,color,label) => {
-      if (p) targets.push({ x:p.x, y:p.y, color, label });
+    // nameY is where the target writes its own name on the ground, if it does.
+    const add = (p,color,label,nameY = null) => {
+      if (p) targets.push({ x:p.x, y:p.y, color, label, nameY });
     };
     if (b.boss) add(b.boss,'#ff7796','ノクティス');
     else {
       if (b.guard) add(b.guard,'#efb5ff','鍵番');
-      if (b.canSeal) add(nearest(b.altars.filter(a => !a.done)),'#ffc07a','錠前');
+      if (b.canSeal) {
+        const a = nearest(b.altars.filter(a => !a.done));
+        if (a) add(a,'#ffc07a','錠前',a.y + a.r + 24);
+      }
       if (b.escort) add(b.escort,'#89ffec','青い小鳥');
       if (b.canRescue) {
         const r = b.rescues.find(o => b.trackId === o.heroId && !o.done) || nearest(b.rescues.filter(o => !o.done));
-        if (r) add(r,'#a4ffea',Battle.HEROES[r.heroId].name);
+        if (r) add(r,'#a4ffea',Battle.HEROES[r.heroId].name,r.y + 75);
       }
       if (b.focus?.guard?.hp > 0) add(b.focus.guard,'#ffcb8e','番兵');
     }
@@ -936,6 +940,9 @@
       ctx.rotate(ang);
       poly([14, 0, -8, -9, -4, 0, -8, 9], tg.color, '#fff6df', 1.6);
       ctx.restore();
+      // Its own name is already readable, clear of the status bars, so the arrow is enough.
+      const nameY = height / 2 + (tg.nameY - camY) * scale;
+      if (tg.nameY != null && sx > 0 && sx < width && nameY > padY && nameY < height - 12) continue;
       const meters = Math.round(Math.hypot(tg.x - b.player.x, tg.y - b.player.y) / 10);
       label(`${tg.label} ${meters}m`, px, py + 23, tg.color, width < 700 ? 12 : 14);
     }

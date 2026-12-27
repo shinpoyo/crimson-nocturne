@@ -8,37 +8,19 @@
   <link rel="icon" href="assets/actors/0.png">
   <link rel="preload" as="image" href="assets/duo.webp">
   <link rel="preload" as="image" href="assets/logo.webp">
-  <link rel="stylesheet" href="src/style.css">
-  <link rel="stylesheet" href="src/battle.css">
-  <link rel="stylesheet" href="src/responsive.css">
-  <link rel="stylesheet" href="src/night.css">
-  <link rel="stylesheet" href="src/story.css">
+  <!-- ?v= は下の Ver. と同じ番号。前の版がブラウザに残っていても、混ざらないようにする -->
+  <link rel="stylesheet" href="src/style.css?v=7.0.0">
+  <link rel="stylesheet" href="src/battle.css?v=7.0.0">
+  <link rel="stylesheet" href="src/responsive.css?v=7.0.0">
+  <link rel="stylesheet" href="src/night.css?v=7.0.0">
   <script>const assetPath = path => path;</script>
-  <script defer src="src/data.js"></script>
-  <script defer src="src/battle.js"></script>
-  <script defer src="src/bonds.js"></script>
-  <script defer src="src/script.js"></script>
-  <script defer src="src/cast.js"></script>
-  <script defer src="src/route-0.js"></script>
-  <script defer src="src/route-1.js"></script>
-  <script defer src="src/route-2.js"></script>
-  <script defer src="src/route-3.js"></script>
-  <script defer src="src/route-4.js"></script>
-  <script defer src="src/route-5.js"></script>
-  <script defer src="src/route-6.js"></script>
-  <script defer src="src/route-7.js"></script>
-  <script defer src="src/route-8.js"></script>
-  <script defer src="src/finale.js"></script>
-  <script defer src="src/episodes.js"></script>
-  <script defer src="src/episodes-2.js"></script>
-  <script defer src="src/episodes-3.js"></script>
-  <script defer src="src/story.js"></script>
-  <script defer src="src/archive.js"></script>
-  <script defer src="src/sound.js"></script>
-  <script defer src="src/ornaments.js"></script>
-  <script defer src="src/vn.js"></script>
-  <script defer src="src/render.js"></script>
-  <script defer src="src/main.js"></script>
+  <script defer src="src/data.js?v=7.0.0"></script>
+  <script defer src="src/battle.js?v=7.0.0"></script>
+  <script defer src="src/cast.js?v=7.0.0"></script>
+  <script defer src="src/sound.js?v=7.0.0"></script>
+  <script defer src="src/ornaments.js?v=7.0.0"></script>
+  <script defer src="src/render.js?v=7.0.0"></script>
+  <script defer src="src/main.js?v=7.0.0"></script>
 </head>
 <body>
   <main id="game" data-screen="title">
@@ -49,24 +31,23 @@
     <div id="interface">
       <section id="title">
         <h1><img src="assets/logo.webp" alt="Crimson Nocturne"><span class="decorated">紅月のノクターン</span></h1>
-        <p class="title-lead"><span>今夜、王さまは、朝を止めた。</span><span>つかまらなかったのは、遅刻した、ひとりだけ。</span></p>
         <div class="title-actions">
           <button class="primary" data-action="heroes" data-icon="swords">ゲーム開始</button>
           <div class="pair trio">
-            <button data-action="gallery" data-icon="heart">物語・図鑑</button>
+            <button data-action="gallery" data-icon="heart">キャラクター</button>
             <button data-action="help" data-icon="book">遊び方</button>
             <button data-action="records" data-icon="cup">戦績</button>
           </div>
         </div>
       </section>
-      <div class="version">Ver. 6.0.0</div>
+      <div class="version">Ver. 7.0.0</div>
       <section id="heroes" hidden>
         <button class="back" data-action="title" data-icon="back">戻る</button>
         <h2><small>Crimson Nocturne</small><span class="decorated">主人公を選ぶ</span></h2>
         <div id="formation">
-          <button class="member first" data-action="profile" aria-label="人物紹介を開く"></button>
+          <button class="member first" data-action="profile" aria-label="キャラクター紹介を開く"></button>
           <div id="roster">
-            <div id="cast" aria-label="ヒロイン一覧"></div>
+            <div id="cast" aria-label="主人公の一覧"></div>
           </div>
           <section id="kit" aria-label="戦い方">
             <div class="demo-tabs"><b>試し撃ち</b>
@@ -82,10 +63,10 @@
         </div>
         <p class="departure-note"></p>
         <div class="hero-footer">
-          <button class="secondary" data-action="profile" data-icon="heart">人物紹介・絆</button>
-          <button class="primary" data-action="start" data-icon="swords">出かける</button>
+          <button class="secondary" data-action="profile" data-icon="heart">キャラクター紹介</button>
+          <button class="primary" data-action="start" data-icon="swords">出撃する</button>
           <div class="mode" role="group" aria-label="難しさ">
-            <button data-action="mode" data-id="0" aria-pressed="true"><b>ふつう</b><small>倒れたら、今夜はここまで</small></button>
+            <button data-action="mode" data-id="0" aria-pressed="true"><b>ふつう</b><small>倒れたら、そこで終わり</small></button>
             <button data-action="mode" data-id="1" aria-pressed="false"><b>やさしい</b><small>倒れても、立ち上がれる</small></button>
           </div>
         </div>
@@ -93,14 +74,7 @@
       </section>
       <section id="gallery" hidden>
         <button class="back" data-action="gallery-back" data-icon="back">戻る</button>
-        <div class="gal-head">
-          <h2><small>Story &amp; Characters</small><span class="decorated">物語・図鑑</span></h2>
-          <div class="gal-tabs" role="tablist">
-            <button role="tab" data-action="gal-tab" data-tab="story" aria-selected="true">物語</button>
-            <button role="tab" data-action="gal-tab" data-tab="heroes" aria-selected="false">ヒロイン・絆</button>
-            <button role="tab" data-action="gal-tab" data-tab="pairs" aria-selected="false">ふたりの掛け合い</button>
-          </div>
-        </div>
+        <h2><small>Characters</small><span class="decorated">キャラクター</span></h2>
         <div id="gal-body"></div>
       </section>
       <nav id="controls" aria-label="ゲーム設定">
@@ -162,35 +136,6 @@
     <div id="overlay" hidden>
       <section id="dialog" aria-modal="true" aria-labelledby="heading" role="dialog" tabindex="-1"></section>
     </div>
-    <section id="vn" hidden aria-modal="true" role="dialog" aria-label="ストーリー会話" tabindex="-1">
-      <div class="vn-top">
-        <div class="vn-meta">
-          <span class="vn-chapter"></span>
-          <strong class="vn-title"></strong>
-          <small class="vn-setting"></small>
-        </div>
-        <div class="vn-ctrl">
-          <span class="vn-step"></span>
-          <button type="button" data-vn="log">履歴</button>
-          <button type="button" data-vn="auto" aria-pressed="false">自動</button>
-          <button type="button" data-vn="skip">スキップ</button>
-          <button type="button" data-vn="close" hidden>とじる</button>
-        </div>
-      </div>
-      <div class="vn-stage">
-        <div class="vn-portrait left"><img alt=""></div>
-        <div class="vn-cg" hidden><img alt=""></div>
-        <div class="vn-portrait right"><img alt=""></div>
-      </div>
-      <div class="vn-choices" hidden></div>
-      <div class="vn-history" hidden><h3>会話の履歴</h3><div></div><button type="button" data-vn="back">会話に戻る</button></div>
-      <div class="vn-box">
-        <div class="vn-head"><strong class="vn-name"></strong><span class="vn-role"></span></div>
-        <p class="vn-text"></p>
-        <span class="vn-next"><span>クリック / Space で進む </span>◆</span>
-        <i class="vn-progress" aria-hidden="true"></i>
-      </div>
-    </section>
   </main>
 </body>
 </html>

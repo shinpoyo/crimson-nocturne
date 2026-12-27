@@ -1,13 +1,13 @@
-# 夜王ノクティスと鐘楼
+# ボスのノクティス
 
-ゲーム内の自作画像を参照し、imagegen で4点を新たに制作した。会話用は16対9の一枚絵、戦場用は透過背景で、いずれも WebP で収録している。
+ゲーム内の自作画像を参照し、v5.0.0 のときに imagegen で4点を制作した。v7.0.0 で使うのは、戦闘用の全身と、対面絵から切り出した上半身（[portrait-noctis.webp](../assets/portrait-noctis.webp)、ボス登場の帯）だけ。会話で使っていた3点は、物語といっしょに外した（コミット `dc0ede8` に残っている）。
 
-|用途|ファイル|制作時の参照|
-|---|---|---|
-|夜王との対面|assets/noctis.webp|旧戦闘用 assets/actors/boss.png、画風は assets/hero-0.webp|
-|夜王の戦闘用全身|assets/actors/noctis.webp|同上|
-|鐘守リタの記憶|assets/rita.webp|新しい夜王の対面絵|
-|終章の朝|assets/dawn.webp|新しい夜王の対面絵|
+|用途|ファイル|制作時の参照|v7.0.0|
+|---|---|---|---|
+|ノクティスとの対面|assets/noctis.webp|旧戦闘用 assets/actors/boss.png、画風は assets/hero-0.webp|外した|
+|戦闘用の全身|assets/actors/noctis.webp|同上|使用中|
+|リタの記憶|assets/rita.webp|ノクティスとの対面絵|外した|
+|終章の朝|assets/dawn.webp|ノクティスとの対面絵|外した|
 
 ## 生成プロンプト
 

@@ -3,7 +3,7 @@
 const path = require('node:path');
 
 // Accelerate only the clock between interactions. The engine receives movement and
-// ordinary skill inputs. Menus and story scenes still run in the real page.
+// ordinary skill inputs. Menus and results still run in the real page.
 async function installPilot(page, seed = 11, style = 'regular') {
   await page.addScriptTag({path:path.join(__dirname, '..', 'tools', 'controller.js')});
   await page.evaluate(({seed,style}) => {
@@ -40,7 +40,6 @@ async function nextStop(page, until = 940) {
     if (!pilot.battle) throw Error('Start the game before running the pilot');
     let b = pilot.battle;
     for (let i=0; i<1200; i++) {
-      if (VN.active) return {kind:'story', chapter:document.querySelector('.vn-chapter').textContent, t:b.time};
       if (!root.hidden) {
         const kind = panel.dataset.view;
         const index = kind === 'choice' ? TestPlayer.chooseUpgrade(b,pilot.style)
@@ -56,31 +55,4 @@ async function nextStop(page, until = 940) {
   }, until);
 }
 
-// Read a scene page by page, the way a player does, and return every page that was shown.
-async function readScene(page, pick=0, visit=null) {
-  const lines = [];
-  for (let i=0; i<200; i++) {
-    const state = await page.evaluate(() => {
-      if (!VN.active) return null;
-      const el = s=>document.querySelector('#vn '+s);
-      if (el('.vn-unread')) VN.advance(); // finish typing the page first
-      return {
-        chapter:el('.vn-chapter').textContent, title:el('.vn-title').textContent,
-        voice:document.getElementById('vn').dataset.voice,
-        speaker:el('.vn-name').textContent, text:el('.vn-text').textContent,
-        cg:el('.vn-cg').hidden ? '' : el('.vn-cg').dataset.cg,
-        choices:[...el('.vn-choices').children].map(b=>b.innerText)
-      };
-    });
-    if (!state) return lines;
-    lines.push(state);
-    await visit?.(state,i);
-    if (state.choices.length) {
-      if (!state.choices[pick]) throw Error('Choice missing in '+state.title);
-      await page.keyboard.press(String(pick+1));
-    } else await page.keyboard.press('Space');
-  }
-  throw Error('Scene did not end');
-}
-
-module.exports = { installPilot, nextStop, readScene };
+module.exports = { installPilot, nextStop };
